@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { extractFeatures } from '../src/features.js'
 import { LinearModel, type LinearModelData } from '../src/model.js'
+import { validateParse } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
 import type { AlignedSentence } from './align.js'
 import { alignAll } from './align.js'
@@ -115,17 +116,27 @@ interface TrainingSentence {
   examples: TrainingExample[]
 }
 
+export interface OracleDiscardBreakdown {
+  total: number
+  /** gold tree already violates right-attachment/projectivity (validateParse fails) - expected, safe to discard. */
+  nonProjective: number
+  /** validateParse passes but the shift-reduce reconstruction still disagrees with gold - indicates an oracle bug. */
+  unexplained: number
+}
+
 function buildTrainingSentences(golds: readonly Bunsetsu[][]): {
   sentences: TrainingSentence[]
-  discarded: number
+  discardBreakdown: OracleDiscardBreakdown
 } {
   const sentences: TrainingSentence[] = []
-  let discarded = 0
+  const discardBreakdown: OracleDiscardBreakdown = { total: 0, nonProjective: 0, unexplained: 0 }
 
   for (const bunsetsu of golds) {
     const { examples, consistent } = deriveOracleExamples(bunsetsu)
     if (!consistent) {
-      discarded++
+      discardBreakdown.total++
+      if (validateParse(bunsetsu)) discardBreakdown.unexplained++
+      else discardBreakdown.nonProjective++
       continue
     }
     sentences.push({
@@ -137,7 +148,7 @@ function buildTrainingSentences(golds: readonly Bunsetsu[][]): {
     })
   }
 
-  return { sentences, discarded }
+  return { sentences, discardBreakdown }
 }
 
 function shuffle<T>(items: T[]): void {
@@ -216,9 +227,9 @@ export interface TrainOptions {
 
 export interface TrainReport {
   trainSentences: number
-  trainOracleDiscarded: number
+  trainOracleDiscard: OracleDiscardBreakdown
   devSentences: number
-  devOracleDiscarded: number
+  devOracleDiscard: OracleDiscardBreakdown
   bestEpoch: number
   bestDevUAS: number
   modelBytes: number
@@ -239,9 +250,9 @@ export async function train(
   const trainGold = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-train.conllu'))
   const devGold = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-dev.conllu'))
 
-  const { sentences: trainSentences, discarded: trainOracleDiscarded } =
+  const { sentences: trainSentences, discardBreakdown: trainOracleDiscard } =
     buildTrainingSentences(trainGold)
-  const { sentences: devTrainSentences, discarded: devOracleDiscarded } =
+  const { sentences: devTrainSentences, discardBreakdown: devOracleDiscard } =
     buildTrainingSentences(devGold)
   const devGoldHeads = devTrainSentences.map((s) => s.bunsetsu.map((b) => b.head))
   const devBunsetsu = devTrainSentences.map((s) => s.bunsetsu)
@@ -279,9 +290,9 @@ export async function train(
 
   return {
     trainSentences: trainSentences.length,
-    trainOracleDiscarded,
+    trainOracleDiscard,
     devSentences: devTrainSentences.length,
-    devOracleDiscarded,
+    devOracleDiscard,
     bestEpoch,
     bestDevUAS,
     modelBytes: Buffer.byteLength(json, 'utf-8'),
@@ -296,10 +307,12 @@ async function main(): Promise<void> {
   const report = await train(dataDir, modelOutPath)
 
   console.log(
-    `train: ${report.trainSentences} sentences (${report.trainOracleDiscarded} oracle-inconsistent discarded)`,
+    `train: ${report.trainSentences} sentences (${report.trainOracleDiscard.total} oracle-inconsistent discarded: ` +
+      `${report.trainOracleDiscard.nonProjective} non-projective, ${report.trainOracleDiscard.unexplained} unexplained)`,
   )
   console.log(
-    `dev:   ${report.devSentences} sentences (${report.devOracleDiscarded} oracle-inconsistent discarded)`,
+    `dev:   ${report.devSentences} sentences (${report.devOracleDiscard.total} oracle-inconsistent discarded: ` +
+      `${report.devOracleDiscard.nonProjective} non-projective, ${report.devOracleDiscard.unexplained} unexplained)`,
   )
   console.log(`best epoch: ${report.bestEpoch} (dev UAS ${(report.bestDevUAS * 100).toFixed(2)}%)`)
   console.log(`model.json: ${report.modelBytes} bytes`)
