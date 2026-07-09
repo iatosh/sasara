@@ -3,42 +3,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { extractFeatures, PartialTree } from '../src/features.js'
 import { LinearModel, type LinearModelData } from '../src/model.js'
-import { validateParse } from '../src/parser.js'
+import { runShiftReduce, validateParse } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
 import type { AlignedSentence } from './align.js'
 import { alignAll } from './align.js'
 import { parseConlluGold } from './gold.js'
-
-/**
- * Sassano流の線形時間シフトリデュース。decideがtrueを返す限りstack topをcurrentへ
- * 結合(pop)し、falseなら止めてcurrentをpushする。最終文節(root)に到達したら
- * 残っているstackを無条件で全てcurrentへ結合する(根に接続する制約を保証するため)。
- */
-export function runShiftReduce(
-  n: number,
-  decide: (depIndex: number, headIndex: number) => boolean,
-  onAttach?: (depIndex: number, headIndex: number) => void,
-): Array<number | null> {
-  const heads: Array<number | null> = new Array(n).fill(null)
-  const stack: number[] = []
-
-  for (let current = 0; current < n; current++) {
-    const isFinal = current === n - 1
-    while (stack.length > 0) {
-      const top = stack[stack.length - 1]!
-      if (isFinal || decide(top, current)) {
-        heads[top] = current
-        onAttach?.(top, current)
-        stack.pop()
-      } else {
-        break
-      }
-    }
-    if (!isFinal) stack.push(current)
-  }
-
-  return heads
-}
 
 export interface OracleExample {
   depIndex: number
@@ -293,15 +262,24 @@ export async function train(
   options: TrainOptions = { epochs: 20 },
 ): Promise<TrainReport> {
   const trainGold = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-train.conllu'))
-  const devGold = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-dev.conllu'))
+
+  // Load dev data: keep raw GoldSentence[] for full-alignment evaluation
+  const devSource = await readFile(path.join(dataDir, 'ja_gsd-ud-dev.conllu'), 'utf-8')
+  const devGolds = parseConlluGold(devSource)
+  const { sentences: devAligned } = await alignAll(devGolds)
 
   const { sentences: trainSentences, discardBreakdown: trainOracleDiscard } =
     buildTrainingSentences(trainGold)
-  const { discardBreakdown: devOracleDiscard } = buildTrainingSentences(devGold)
-  // UAS はoracle不整合(非交差)文も含めた全dev文・root除外で測る — 一部を除外した
-  // 楽観値と混ざらないよう、評価(evaluate.ts)と同じ母集団・慣習に揃える。
-  const devGoldHeads = devGold.map((s) => s.map((b) => b.head))
-  const devBunsetsu = devGold
+  // devTrainSentences (oracle-consistent only): used for pruning threshold selection.
+  // devAllBunsetsu (all aligned): used for UAS evaluation including oracle-inconsistent,
+  // matching evaluate.ts's full-population convention (ebb2bd3).
+  const devGoldForTrain = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-dev.conllu'))
+  const { sentences: devTrainSentences, discardBreakdown: devOracleDiscard } =
+    buildTrainingSentences(devGoldForTrain)
+  const devAllBunsetsu = devAligned.map((s) => alignedToBunsetsu(s, 'gold'))
+  const devAllGoldHeads = devAllBunsetsu.map((s) => s.map((b) => b.head))
+  const devTrainBunsetsu = devTrainSentences.map((s) => s.bunsetsu)
+  const devTrainGoldHeads = devTrainSentences.map((s) => s.bunsetsu.map((b) => b.head))
 
   const trainer = new AveragedPerceptronTrainer()
   const order = trainSentences.map((_, i) => i)
@@ -319,8 +297,8 @@ export async function train(
 
     const snapshot = trainer.snapshot()
     const model = new LinearModel(snapshot)
-    const predicted = devBunsetsu.map((bunsetsu) => decodeShiftReduce(bunsetsu, model))
-    const uas = computeUAS(predicted, devGoldHeads)
+    const predicted = devAllBunsetsu.map((b) => decodeShiftReduce(b, model))
+    const uas = computeUAS(predicted, devAllGoldHeads)
 
     if (uas > bestDevUAS) {
       bestDevUAS = uas
@@ -331,8 +309,8 @@ export async function train(
 
   const { threshold: pruneThreshold, uas: prunedDevUAS } = selectPruneThreshold(
     bestSnapshot,
-    devBunsetsu,
-    devGoldHeads,
+    devTrainBunsetsu,
+    devTrainGoldHeads,
     bestDevUAS,
   )
   const finalModel = roundWeights(pruneLowWeights(bestSnapshot, pruneThreshold), 3)
@@ -343,7 +321,7 @@ export async function train(
   return {
     trainSentences: trainSentences.length,
     trainOracleDiscard,
-    devSentences: devGold.length,
+    devSentences: devAllBunsetsu.length,
     devOracleDiscard,
     bestEpoch,
     bestDevUAS,

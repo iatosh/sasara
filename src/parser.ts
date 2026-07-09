@@ -1,5 +1,36 @@
 import type { Bunsetsu, KuromojiToken } from './types.js'
 
+/**
+ * Sassano流の線形時間シフトリデュース。decideがtrueを返す限りstack topをcurrentへ
+ * 結合(pop)し、falseなら止めてcurrentをpushする。最終文節(root)に到達したら
+ * 残っているstackを無条件で全てcurrentへ結合する(根に接続する制約を保証するため)。
+ */
+export function runShiftReduce(
+  n: number,
+  decide: (depIndex: number, headIndex: number) => boolean,
+  onAttach?: (depIndex: number, headIndex: number) => void,
+): Array<number | null> {
+  const heads: Array<number | null> = new Array(n).fill(null)
+  const stack: number[] = []
+
+  for (let current = 0; current < n; current++) {
+    const isFinal = current === n - 1
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1]!
+      if (isFinal || decide(top, current)) {
+        heads[top] = current
+        onAttach?.(top, current)
+        stack.pop()
+      } else {
+        break
+      }
+    }
+    if (!isFinal) stack.push(current)
+  }
+
+  return heads
+}
+
 const PREDICATE_POS = new Set(['動詞', '形容詞', '助動詞'])
 
 /** 文節末尾の実質的な語（末尾の記号を無視した最後の形態素）。 */
