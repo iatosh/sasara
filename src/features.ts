@@ -1,6 +1,7 @@
 import type { Bunsetsu, KuromojiToken } from './types.js'
 
 const FUNCTION_POS = new Set(['助詞', '助動詞'])
+const CORE_PARTICLES = ['は', 'が', 'を', 'に', 'で', 'と', 'へ', 'から', 'まで', 'も'] as const
 
 /** 文節の主辞（最初の自立語、無ければ先頭の形態素）。 */
 function headToken(bunsetsu: Bunsetsu): KuromojiToken {
@@ -26,9 +27,10 @@ function particleSurface(bunsetsu: Bunsetsu): string {
   return tail.pos === '助詞' ? tail.surface_form : 'NONE'
 }
 
-function distanceBucket(distance: number): '1' | '2-5' | '6+' {
+function distanceBucket(distance: number): '1' | '2' | '3-5' | '6+' {
   if (distance === 1) return '1'
-  if (distance <= 5) return '2-5'
+  if (distance === 2) return '2'
+  if (distance <= 5) return '3-5'
   return '6+'
 }
 
@@ -57,14 +59,47 @@ function leadingPunctType(bunsetsu: Bunsetsu): string {
 }
 
 /**
+ * シフトリデュース処理中、各文節が「すでにどの依存文節を受けたか」を追跡する部分木状態。
+ * 同一の格助詞が同じ係り先に二重に係ることを避けるといった動的素性のために、
+ * オラクル導出時・推論時のどちらでも同じ手順(record→次の判定)で更新すること。
+ */
+export class PartialTree {
+  private readonly particles = new Map<number, Set<string>>()
+  private readonly counts = new Map<number, number>()
+
+  record(bunsetsu: readonly Bunsetsu[], depIndex: number, headIndex: number): void {
+    const dep = bunsetsu[depIndex]
+    if (dep === undefined) return
+    const particle = particleSurface(dep)
+    const set = this.particles.get(headIndex) ?? new Set<string>()
+    set.add(particle)
+    this.particles.set(headIndex, set)
+    this.counts.set(headIndex, (this.counts.get(headIndex) ?? 0) + 1)
+  }
+
+  hasParticle(headIndex: number, particle: string): boolean {
+    return this.particles.get(headIndex)?.has(particle) ?? false
+  }
+
+  countBucket(headIndex: number): '0' | '1' | '2+' {
+    const c = this.counts.get(headIndex) ?? 0
+    if (c === 0) return '0'
+    if (c === 1) return '1'
+    return '2+'
+  }
+}
+
+/**
  * 文節ペア(係り元→候補係り先)の素性を、平均化パーセプトロン用の指標素性キー配列として抽出する。
- * 学習(train.ts)と推論(model.ts経由)の双方から共用する。単素性に加え、Sassano(2004)流に
- * 効果の大きい2〜3項の組み合わせ(conjunction)素性を系統的に加える。
+ * 学習(train.ts)と推論(model.ts経由)の双方から共用する。partialTreeは呼び出し側がシフトリデュースの
+ * 進行に合わせて維持する部分木状態(候補が既に受けている依存の情報)で、オラクル導出・推論のどちらでも
+ * 同じ状態遷移になるよう呼び出し側が責任を持つ。
  */
 export function extractFeatures(
   bunsetsu: readonly Bunsetsu[],
   depIndex: number,
   headIndex: number,
+  partialTree: PartialTree,
 ): string[] {
   const dep = bunsetsu[depIndex]
   const head = bunsetsu[headIndex]
@@ -80,7 +115,10 @@ export function extractFeatures(
   const headParticle = particleSurface(head)
   const distance = distanceBucket(headIndex - depIndex)
 
-  return [
+  const prev = depIndex > 0 ? bunsetsu[depIndex - 1] : undefined
+  const next = headIndex < bunsetsu.length - 1 ? bunsetsu[headIndex + 1] : undefined
+
+  const features = [
     // 単素性
     `dep_pos=${depHead.pos}`,
     `dep_surface=${depHead.surface_form}`,
@@ -98,10 +136,26 @@ export function extractFeatures(
     `dep_trailing_punct=${trailingPunctType(dep)}`,
     `head_leading_punct=${leadingPunctType(head)}`,
 
+    // 文脈素性(前後の文節)
+    `dep_prev_pos=${prev ? headToken(prev).pos : 'NONE'}`,
+    `head_next_pos=${next ? headToken(next).pos : 'NONE'}`,
+    `head_next_particle=${next ? particleSurface(next) : 'NONE'}`,
+
     // 組み合わせ素性(conjunction)
     `dep_particle_x_head_pos=${depParticle}|${headHead.pos}`,
     `dep_pos_x_head_pos_x_distance=${depHead.pos}|${headHead.pos}|${distance}`,
     `dep_particle_x_head_tail=${depParticle}|${headTail.surface_form}`,
     `dep_tail_conj_x_head_pos=${depTail.conjugated_form}|${headHead.pos}`,
+    `dep_particle_x_head_surface=${depParticle}|${headHead.surface_form}`,
+
+    // 動的素性(部分木: 候補係り先が既に受けている依存の情報)
+    `head_dep_count=${partialTree.countBucket(headIndex)}`,
+    `dep_particle_x_head_has_same=${depParticle}|${partialTree.hasParticle(headIndex, depParticle)}`,
   ]
+
+  for (const p of CORE_PARTICLES) {
+    features.push(`head_has_${p}=${partialTree.hasParticle(headIndex, p)}`)
+  }
+
+  return features
 }

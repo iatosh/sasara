@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { extractFeatures } from '../src/features.js'
+import { extractFeatures, PartialTree } from '../src/features.js'
 import { LinearModel, type LinearModelData } from '../src/model.js'
 import { validateParse } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
@@ -17,6 +17,7 @@ import { parseConlluGold } from './gold.js'
 export function runShiftReduce(
   n: number,
   decide: (depIndex: number, headIndex: number) => boolean,
+  onAttach?: (depIndex: number, headIndex: number) => void,
 ): Array<number | null> {
   const heads: Array<number | null> = new Array(n).fill(null)
   const stack: number[] = []
@@ -27,6 +28,7 @@ export function runShiftReduce(
       const top = stack[stack.length - 1]!
       if (isFinal || decide(top, current)) {
         heads[top] = current
+        onAttach?.(top, current)
         stack.pop()
       } else {
         break
@@ -69,8 +71,11 @@ export function deriveOracleExamples(gold: readonly Bunsetsu[]): OracleResult {
 
 /** モデルのスコアで判定しながらシフトリデュースを実行し、係り先を推論する。 */
 export function decodeShiftReduce(bunsetsu: readonly Bunsetsu[], model: LinearModel): Array<number | null> {
-  return runShiftReduce(bunsetsu.length, (dep, head) =>
-    model.score(extractFeatures(bunsetsu, dep, head)) > 0,
+  const partialTree = new PartialTree()
+  return runShiftReduce(
+    bunsetsu.length,
+    (dep, head) => model.score(extractFeatures(bunsetsu, dep, head, partialTree)) > 0,
+    (dep, head) => partialTree.record(bunsetsu, dep, head),
   )
 }
 
@@ -139,13 +144,17 @@ function buildTrainingSentences(golds: readonly Bunsetsu[][]): {
       else discardBreakdown.nonProjective++
       continue
     }
-    sentences.push({
-      bunsetsu,
-      examples: examples.map((ex) => ({
-        features: extractFeatures(bunsetsu, ex.depIndex, ex.headIndex),
-        label: ex.label,
-      })),
+    // examples は単一のシフトリデュース走査で決定順に記録されているため、label=trueの
+    // 箇所でのみ部分木状態を更新しながら順に再生すると、素性抽出時点の部分木状態が
+    // オラクル導出中に実際観測されたものと一致する。
+    const partialTree = new PartialTree()
+    const trainingExamples: TrainingExample[] = examples.map((ex) => {
+      const features = extractFeatures(bunsetsu, ex.depIndex, ex.headIndex, partialTree)
+      if (ex.label) partialTree.record(bunsetsu, ex.depIndex, ex.headIndex)
+      return { features, label: ex.label }
     })
+
+    sentences.push({ bunsetsu, examples: trainingExamples })
   }
 
   return { sentences, discardBreakdown }
@@ -220,9 +229,43 @@ function pruneLowWeights(data: LinearModelData, threshold: number): LinearModelD
   return { bias: data.bias, weights }
 }
 
+/** 重みを指定桁数に丸め、丸めでゼロになった素性は削除する(モデルサイズ削減)。 */
+function roundWeights(data: LinearModelData, decimals: number): LinearModelData {
+  const factor = 10 ** decimals
+  const weights: Record<string, number> = {}
+  for (const [f, w] of Object.entries(data.weights)) {
+    const rounded = Math.round(w * factor) / factor
+    if (rounded !== 0) weights[f] = rounded
+  }
+  return { bias: Math.round(data.bias * factor) / factor, weights }
+}
+
+const PRUNE_THRESHOLD_CANDIDATES = [0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 3, 5, 8, 12, 20]
+const PRUNE_UAS_TOLERANCE = 0.002
+
+/**
+ * devでのUAS低下がPRUNE_UAS_TOLERANCE以下に収まる範囲で、モデルサイズを最も削れる
+ * (最大の)刈り込み閾値を選ぶ。
+ */
+function selectPruneThreshold(
+  snapshot: LinearModelData,
+  devBunsetsu: readonly Bunsetsu[][],
+  devGoldHeads: ReadonlyArray<ReadonlyArray<number | null>>,
+  unprunedUAS: number,
+): { threshold: number; uas: number } {
+  let best = { threshold: 0, uas: unprunedUAS }
+  for (const threshold of PRUNE_THRESHOLD_CANDIDATES) {
+    const pruned = pruneLowWeights(snapshot, threshold)
+    const model = new LinearModel(pruned)
+    const predicted = devBunsetsu.map((b) => decodeShiftReduce(b, model))
+    const uas = computeUAS(predicted, devGoldHeads)
+    if (unprunedUAS - uas <= PRUNE_UAS_TOLERANCE) best = { threshold, uas }
+  }
+  return best
+}
+
 export interface TrainOptions {
   epochs: number
-  pruneThreshold: number
 }
 
 export interface TrainReport {
@@ -232,6 +275,8 @@ export interface TrainReport {
   devOracleDiscard: OracleDiscardBreakdown
   bestEpoch: number
   bestDevUAS: number
+  pruneThreshold: number
+  prunedDevUAS: number
   modelBytes: number
 }
 
@@ -245,7 +290,7 @@ async function loadAlignedGold(conlluPath: string): Promise<Bunsetsu[][]> {
 export async function train(
   dataDir: string,
   modelOutPath: string,
-  options: TrainOptions = { epochs: 20, pruneThreshold: 0.01 },
+  options: TrainOptions = { epochs: 20 },
 ): Promise<TrainReport> {
   const trainGold = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-train.conllu'))
   const devGold = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-dev.conllu'))
@@ -283,8 +328,14 @@ export async function train(
     }
   }
 
-  const pruned = pruneLowWeights(bestSnapshot, options.pruneThreshold)
-  const json = JSON.stringify(pruned)
+  const { threshold: pruneThreshold, uas: prunedDevUAS } = selectPruneThreshold(
+    bestSnapshot,
+    devBunsetsu,
+    devGoldHeads,
+    bestDevUAS,
+  )
+  const finalModel = roundWeights(pruneLowWeights(bestSnapshot, pruneThreshold), 3)
+  const json = JSON.stringify(finalModel)
   await mkdir(path.dirname(modelOutPath), { recursive: true })
   await writeFile(modelOutPath, json, 'utf-8')
 
@@ -295,6 +346,8 @@ export async function train(
     devOracleDiscard,
     bestEpoch,
     bestDevUAS,
+    pruneThreshold,
+    prunedDevUAS,
     modelBytes: Buffer.byteLength(json, 'utf-8'),
   }
 }
@@ -315,6 +368,9 @@ async function main(): Promise<void> {
       `${report.devOracleDiscard.nonProjective} non-projective, ${report.devOracleDiscard.unexplained} unexplained)`,
   )
   console.log(`best epoch: ${report.bestEpoch} (dev UAS ${(report.bestDevUAS * 100).toFixed(2)}%)`)
+  console.log(
+    `pruned (threshold=${report.pruneThreshold}): dev UAS ${(report.prunedDevUAS * 100).toFixed(2)}%`,
+  )
   console.log(`model.json: ${report.modelBytes} bytes`)
 }
 
