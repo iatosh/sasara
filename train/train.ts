@@ -297,10 +297,11 @@ export async function train(
 
   const { sentences: trainSentences, discardBreakdown: trainOracleDiscard } =
     buildTrainingSentences(trainGold)
-  const { sentences: devTrainSentences, discardBreakdown: devOracleDiscard } =
-    buildTrainingSentences(devGold)
-  const devGoldHeads = devTrainSentences.map((s) => s.bunsetsu.map((b) => b.head))
-  const devBunsetsu = devTrainSentences.map((s) => s.bunsetsu)
+  const { discardBreakdown: devOracleDiscard } = buildTrainingSentences(devGold)
+  // UAS はoracle不整合(非交差)文も含めた全dev文・root除外で測る — 一部を除外した
+  // 楽観値と混ざらないよう、評価(evaluate.ts)と同じ母集団・慣習に揃える。
+  const devGoldHeads = devGold.map((s) => s.map((b) => b.head))
+  const devBunsetsu = devGold
 
   const trainer = new AveragedPerceptronTrainer()
   const order = trainSentences.map((_, i) => i)
@@ -342,7 +343,7 @@ export async function train(
   return {
     trainSentences: trainSentences.length,
     trainOracleDiscard,
-    devSentences: devTrainSentences.length,
+    devSentences: devGold.length,
     devOracleDiscard,
     bestEpoch,
     bestDevUAS,
