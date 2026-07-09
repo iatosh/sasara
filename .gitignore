@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.log
+train/data/
 .claude/
 .codex/
 .tokensave/
