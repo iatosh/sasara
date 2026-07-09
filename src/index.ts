@@ -3,21 +3,17 @@ import { chunk } from './chunker.js'
 import { parseRuleBased } from './parser.js'
 import type { Bunsetsu, KuromojiToken } from './types.js'
 
-export { chunk } from './chunker.js'
-export { parseRuleBased, runShiftReduce, validateParse } from './parser.js'
-export { parseWithModel } from './inference.js'
-export { LinearModel } from './model.js'
+export { loadParser, parseWithModel } from './inference.js'
+export type { Parser, ParserOptions, Confidence } from './inference.js'
 export type { Bunsetsu, KuromojiToken }
-export type { ParserOptions, Parser } from './inference.js'
-export { loadParser } from './inference.js'
 
-/** 文をkuromojinで形態素解析し、文節に分割したうえでルールベース係り受けを付与する。 */
+/** 文を kuromojin で形態素解析し、ルールベース係り受けを付与する（後方互換）。 */
 export async function parse(text: string): Promise<Bunsetsu[]> {
   const tokens = await tokenize(text)
   return parseSync([...tokens])
 }
 
-/** 既にkuromojinで解析済みのトークン列から文節・係り受けを構築する（textlint等での再利用向け）。 */
+/** kuromojin トークン列から解析する（textlint 等での再利用向け、後方互換）。 */
 export function parseSync(tokens: readonly KuromojiToken[]): Bunsetsu[] {
   return parseRuleBased(chunk(tokens))
 }
