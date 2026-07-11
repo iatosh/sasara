@@ -7,10 +7,16 @@ import type { Bunsetsu, KuromojiToken } from './types.js'
 
 /** 各文節の信頼度（モデル使用時のみ）。root は null。 */
 export interface Confidence {
-  /** attach 判定のスコア。正で attach、負で shift。 */
+  /** attach 判定のスコア。正で attach、負で shift。forced=true の場合、この値は
+   *  実際の attach/shift 判定には使われていない（末尾強制マージのため参考値）。 */
   score: number
-  /** 次候補（head+1 または shift=0）との差。正で小さいほど拮抗。 */
+  /** 次候補（head+1 または shift=0）との差。正で大きいほど拮抗が少ない（自信が強い）。
+   *  forced=true の場合は参考値。 */
   margin: number
+  /** true なら、文末で残ったスタック要素が分類器の判定を経ずに強制的に直前の文節へ
+   *  併合された（shift-reduce の末尾処理）。score/margin はこの強制判定には無関係の
+   *  参考値であり、通常の attach 判定（forced=false）と同列に信頼度として扱うべきではない。 */
+  forced: boolean
 }
 
 function decodeWithConfidence(
@@ -29,10 +35,19 @@ function decodeWithConfidence(
         ? model.score(extractFeatures(bunsetsu, dep, nextHead, partialTree))
         : 0
       const attach = s > 0
-      if (attach) confidences[dep] = { score: s, margin: s - nextS }
+      if (attach) confidences[dep] = { score: s, margin: s - nextS, forced: false }
       return attach
     },
-    (dep, head) => partialTree.record(bunsetsu, dep, head),
+    (dep, head) => {
+      // 通常の attach 判定 (decide()=true) を経ずにここへ来た = 文末強制マージ。
+      // decide() は呼ばれていないので confidences[dep] はまだ null のまま。
+      // record 前の部分木状態でスコアリングし、decide() と同じ条件で算出する。
+      if (confidences[dep] === null) {
+        const s = model.score(extractFeatures(bunsetsu, dep, head, partialTree))
+        confidences[dep] = { score: s, margin: s, forced: true }
+      }
+      partialTree.record(bunsetsu, dep, head)
+    },
   )
 
   return { heads, confidences }
