@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { extractFeatures, PartialTree } from '../src/features.js'
+import { extractFeatures, PartialTree, type SurfaceFilter } from '../src/features.js'
 import { LinearModel, type LinearModelData } from '../src/model.js'
 import { runShiftReduce, validateParse } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
@@ -39,11 +39,16 @@ export function deriveOracleExamples(gold: readonly Bunsetsu[]): OracleResult {
 }
 
 /** モデルのスコアで判定しながらシフトリデュースを実行し、係り先を推論する。 */
-export function decodeShiftReduce(bunsetsu: readonly Bunsetsu[], model: LinearModel): Array<number | null> {
+export function decodeShiftReduce(
+  bunsetsu: readonly Bunsetsu[],
+  model: LinearModel,
+  surfaceFilter?: SurfaceFilter,
+): Array<number | null> {
   const partialTree = new PartialTree()
   return runShiftReduce(
     bunsetsu.length,
-    (dep, head) => model.score(extractFeatures(bunsetsu, dep, head, partialTree)) > 0,
+    (dep, head) =>
+      model.score(extractFeatures(bunsetsu, dep, head, partialTree, surfaceFilter)) > 0,
     (dep, head) => partialTree.record(bunsetsu, dep, head),
   )
 }
@@ -98,7 +103,10 @@ export interface OracleDiscardBreakdown {
   unexplained: number
 }
 
-function buildTrainingSentences(golds: readonly Bunsetsu[][]): {
+function buildTrainingSentences(
+  golds: readonly Bunsetsu[][],
+  surfaceFilter?: SurfaceFilter,
+): {
   sentences: TrainingSentence[]
   discardBreakdown: OracleDiscardBreakdown
 } {
@@ -118,7 +126,13 @@ function buildTrainingSentences(golds: readonly Bunsetsu[][]): {
     // オラクル導出中に実際観測されたものと一致する。
     const partialTree = new PartialTree()
     const trainingExamples: TrainingExample[] = examples.map((ex) => {
-      const features = extractFeatures(bunsetsu, ex.depIndex, ex.headIndex, partialTree)
+      const features = extractFeatures(
+        bunsetsu,
+        ex.depIndex,
+        ex.headIndex,
+        partialTree,
+        surfaceFilter,
+      )
       if (ex.label) partialTree.record(bunsetsu, ex.depIndex, ex.headIndex)
       return { features, label: ex.label }
     })
@@ -221,12 +235,13 @@ function selectPruneThreshold(
   devBunsetsu: readonly Bunsetsu[][],
   devGoldHeads: ReadonlyArray<ReadonlyArray<number | null>>,
   unprunedUAS: number,
+  surfaceFilter?: SurfaceFilter,
 ): { threshold: number; uas: number } {
   let best = { threshold: 0, uas: unprunedUAS }
   for (const threshold of PRUNE_THRESHOLD_CANDIDATES) {
     const pruned = pruneLowWeights(snapshot, threshold)
     const model = new LinearModel(pruned)
-    const predicted = devBunsetsu.map((b) => decodeShiftReduce(b, model))
+    const predicted = devBunsetsu.map((b) => decodeShiftReduce(b, model, surfaceFilter))
     const uas = computeUAS(predicted, devGoldHeads)
     if (unprunedUAS - uas <= PRUNE_UAS_TOLERANCE) best = { threshold, uas }
   }
@@ -235,6 +250,8 @@ function selectPruneThreshold(
 
 export interface TrainOptions {
   epochs: number
+  /** 表層形素性フィルタ(過適合対策の実験用)。未指定なら現状通り素通し。 */
+  surfaceFilter?: SurfaceFilter
 }
 
 export interface TrainReport {
@@ -249,7 +266,7 @@ export interface TrainReport {
   modelBytes: number
 }
 
-async function loadAlignedGold(conlluPath: string): Promise<Bunsetsu[][]> {
+export async function loadAlignedGold(conlluPath: string): Promise<Bunsetsu[][]> {
   const source = await readFile(conlluPath, 'utf-8')
   const golds = parseConlluGold(source)
   const { sentences } = await alignAll(golds)
@@ -268,8 +285,10 @@ export async function train(
   const devGolds = parseConlluGold(devSource)
   const { sentences: devAligned } = await alignAll(devGolds)
 
-  const { sentences: trainSentences, discardBreakdown: trainOracleDiscard } =
-    buildTrainingSentences(trainGold)
+  const { sentences: trainSentences, discardBreakdown: trainOracleDiscard } = buildTrainingSentences(
+    trainGold,
+    options.surfaceFilter,
+  )
   // devOracleDiscard is reported for visibility only. All UAS measurement (bestDevUAS,
   // pruning threshold selection, prunedDevUAS) uses devAllBunsetsu/devAllGoldHeads — the
   // full aligned dev set, oracle-consistent or not — matching evaluate.ts's full-population
@@ -296,7 +315,7 @@ export async function train(
 
     const snapshot = trainer.snapshot()
     const model = new LinearModel(snapshot)
-    const predicted = devAllBunsetsu.map((b) => decodeShiftReduce(b, model))
+    const predicted = devAllBunsetsu.map((b) => decodeShiftReduce(b, model, options.surfaceFilter))
     const uas = computeUAS(predicted, devAllGoldHeads)
 
     if (uas > bestDevUAS) {
@@ -311,6 +330,7 @@ export async function train(
     devAllBunsetsu,
     devAllGoldHeads,
     bestDevUAS,
+    options.surfaceFilter,
   )
   const finalModel = roundWeights(pruneLowWeights(bestSnapshot, pruneThreshold), 3)
   const json = JSON.stringify(finalModel)

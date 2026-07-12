@@ -4,7 +4,7 @@ const FUNCTION_POS = new Set(['助詞', '助動詞'])
 const CORE_PARTICLES = ['は', 'が', 'を', 'に', 'で', 'と', 'へ', 'から', 'まで', 'も'] as const
 
 /** 文節の主辞（最初の自立語、無ければ先頭の形態素）。 */
-function headToken(bunsetsu: Bunsetsu): KuromojiToken {
+export function headToken(bunsetsu: Bunsetsu): KuromojiToken {
   const independent = bunsetsu.tokens.find(
     (t) => !FUNCTION_POS.has(t.pos) && t.pos !== '記号',
   )
@@ -12,7 +12,7 @@ function headToken(bunsetsu: Bunsetsu): KuromojiToken {
 }
 
 /** 文節末尾の実質的な語尾（末尾の記号を無視した最後の形態素、助詞・助動詞など機能語が主）。 */
-function tailToken(bunsetsu: Bunsetsu): KuromojiToken {
+export function tailToken(bunsetsu: Bunsetsu): KuromojiToken {
   const tokens = bunsetsu.tokens
   for (let i = tokens.length - 1; i >= 0; i--) {
     const t = tokens[i]
@@ -95,17 +95,28 @@ export class PartialTree {
  * 進行に合わせて維持する部分木状態(候補が既に受けている依存の情報)で、オラクル導出・推論のどちらでも
  * 同じ状態遷移になるよう呼び出し側が責任を持つ。
  */
+/**
+ * 表層形素性(dep_surface 等)の値を差し替えるフィルタ。生の surface_form を受け取り、
+ * 実際に素性値として使う文字列を返す。未指定(undefined)なら素性は素通し(現状の挙動)。
+ * 訓練語彙への過適合対策の実験用フックで、学習・推論の両方に同じフィルタを渡す責任は
+ * 呼び出し側にある(渡すフィルタが揃っていないと素性キーが一致せずモデルが機能しない)。
+ */
+export type SurfaceFilter = (raw: string) => string
+
 export function extractFeatures(
   bunsetsu: readonly Bunsetsu[],
   depIndex: number,
   headIndex: number,
   partialTree: PartialTree,
+  surfaceFilter?: SurfaceFilter,
 ): string[] {
   const dep = bunsetsu[depIndex]
   const head = bunsetsu[headIndex]
   if (dep === undefined || head === undefined) {
     throw new Error(`bunsetsu index out of range: dep=${depIndex} head=${headIndex}`)
   }
+
+  const surf = surfaceFilter ?? ((raw: string) => raw)
 
   const depHead = headToken(dep)
   const depTail = tailToken(dep)
@@ -121,13 +132,13 @@ export function extractFeatures(
   const features = [
     // 単素性
     `dep_pos=${depHead.pos}`,
-    `dep_surface=${depHead.surface_form}`,
-    `dep_tail_surface=${depTail.surface_form}`,
+    `dep_surface=${surf(depHead.surface_form)}`,
+    `dep_tail_surface=${surf(depTail.surface_form)}`,
     `dep_tail_conj=${depTail.conjugated_form}`,
     `dep_particle=${depParticle}`,
     `head_pos=${headHead.pos}`,
-    `head_surface=${headHead.surface_form}`,
-    `head_tail_surface=${headTail.surface_form}`,
+    `head_surface=${surf(headHead.surface_form)}`,
+    `head_tail_surface=${surf(headTail.surface_form)}`,
     `head_tail_conj=${headTail.conjugated_form}`,
     `head_particle=${headParticle}`,
     `distance=${distance}`,
@@ -144,9 +155,9 @@ export function extractFeatures(
     // 組み合わせ素性(conjunction)
     `dep_particle_x_head_pos=${depParticle}|${headHead.pos}`,
     `dep_pos_x_head_pos_x_distance=${depHead.pos}|${headHead.pos}|${distance}`,
-    `dep_particle_x_head_tail=${depParticle}|${headTail.surface_form}`,
+    `dep_particle_x_head_tail=${depParticle}|${surf(headTail.surface_form)}`,
     `dep_tail_conj_x_head_pos=${depTail.conjugated_form}|${headHead.pos}`,
-    `dep_particle_x_head_surface=${depParticle}|${headHead.surface_form}`,
+    `dep_particle_x_head_surface=${depParticle}|${surf(headHead.surface_form)}`,
 
     // 動的素性(部分木: 候補係り先が既に受けている依存の情報)
     `head_dep_count=${partialTree.countBucket(headIndex)}`,
