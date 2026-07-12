@@ -131,9 +131,19 @@ export function parseConlluGold(source: string): GoldSentence[] {
     const tokenLines = lines.filter((l) => !l.startsWith('#'))
     const tokens = parseTokens(tokenLines, text)
     const located = locateTokens(text, tokens)
-    const bunsetsu = deriveBunsetsu(located)
-
-    sentences.push({ text, bunsetsu })
+    try {
+      const bunsetsu = deriveBunsetsu(located)
+      sentences.push({ text, bunsetsu })
+    } catch (err) {
+      // Some UD annotations (e.g. UD_Japanese-PUD) occasionally violate the
+      // bunsetsu-as-single-subtree invariant GSD always respects. Skip the
+      // sentence rather than aborting the whole file, matching align.ts's
+      // best-effort discard-and-continue behavior. Missing BunsetuBILabel
+      // (parseTokens) and text/offset mismatches (locateTokens) stay hard
+      // failures - those indicate a dataset-wide annotation gap, not a
+      // per-sentence structural anomaly.
+      console.warn(`skipping malformed sentence "${text}": ${(err as Error).message}`)
+    }
   }
 
   return sentences
