@@ -143,9 +143,20 @@ function buildTrainingSentences(
   return { sentences, discardBreakdown }
 }
 
-function shuffle<T>(items: T[]): void {
+/** mulberry32: tiny seedable PRNG, for reproducible shuffle() when TrainOptions.seed is set. */
+export function mulberry32(seed: number): () => number {
+  let state = seed | 0
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+export function shuffle<T>(items: T[], rng: () => number = Math.random): void {
   for (let i = items.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
+    const j = Math.floor(rng() * (i + 1))
     const tmp = items[i]!
     items[i] = items[j]!
     items[j] = tmp
@@ -252,6 +263,8 @@ export interface TrainOptions {
   epochs: number
   /** 表層形素性フィルタ(過適合対策の実験用)。未指定なら現状通り素通し。 */
   surfaceFilter?: SurfaceFilter
+  /** エポックごとのシャッフルを再現可能にするシード。未指定なら現状通り Math.random()。 */
+  seed?: number
 }
 
 export interface TrainReport {
@@ -301,13 +314,14 @@ export async function train(
 
   const trainer = new AveragedPerceptronTrainer()
   const order = trainSentences.map((_, i) => i)
+  const rng = options.seed !== undefined ? mulberry32(options.seed) : Math.random
 
   let bestEpoch = -1
   let bestDevUAS = -1
   let bestSnapshot: LinearModelData = { bias: 0, weights: {} }
 
   for (let epoch = 0; epoch < options.epochs; epoch++) {
-    shuffle(order)
+    shuffle(order, rng)
     for (const si of order) {
       const sentence = trainSentences[si]!
       for (const ex of sentence.examples) trainer.observe(ex.features, ex.label)

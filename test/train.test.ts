@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deriveOracleExamples } from '../train/train.js'
+import { deriveOracleExamples, mulberry32, shuffle } from '../train/train.js'
 import type { Bunsetsu, KuromojiToken } from '../src/types.js'
 
 function fakeGold(heads: Array<number | null>): Bunsetsu[] {
@@ -36,5 +36,23 @@ describe('deriveOracleExamples', () => {
     const gold = fakeGold([2, 0, null])
     const { consistent } = deriveOracleExamples(gold)
     expect(consistent).toBe(false)
+  })
+})
+
+describe('shuffle with a seeded rng', () => {
+  it('is deterministic: same seed produces the same permutation every time', () => {
+    const a = [1, 2, 3, 4, 5, 6, 7, 8]
+    const b = [1, 2, 3, 4, 5, 6, 7, 8]
+    shuffle(a, mulberry32(42))
+    shuffle(b, mulberry32(42))
+    expect(a).toEqual(b)
+  })
+
+  it('different seeds usually produce different permutations', () => {
+    const a = [1, 2, 3, 4, 5, 6, 7, 8]
+    const b = [1, 2, 3, 4, 5, 6, 7, 8]
+    shuffle(a, mulberry32(1))
+    shuffle(b, mulberry32(2))
+    expect(a).not.toEqual(b)
   })
 })
