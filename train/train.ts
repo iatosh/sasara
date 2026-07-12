@@ -270,16 +270,15 @@ export async function train(
 
   const { sentences: trainSentences, discardBreakdown: trainOracleDiscard } =
     buildTrainingSentences(trainGold)
-  // devTrainSentences (oracle-consistent only): used for pruning threshold selection.
-  // devAllBunsetsu (all aligned): used for UAS evaluation including oracle-inconsistent,
-  // matching evaluate.ts's full-population convention (ebb2bd3).
+  // devOracleDiscard is reported for visibility only. All UAS measurement (bestDevUAS,
+  // pruning threshold selection, prunedDevUAS) uses devAllBunsetsu/devAllGoldHeads — the
+  // full aligned dev set, oracle-consistent or not — matching evaluate.ts's full-population
+  // convention (ebb2bd3). decodeShiftReduce doesn't require oracle consistency, so pruning
+  // must not be selected on the oracle-consistent-only subset.
   const devGoldForTrain = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-dev.conllu'))
-  const { sentences: devTrainSentences, discardBreakdown: devOracleDiscard } =
-    buildTrainingSentences(devGoldForTrain)
+  const { discardBreakdown: devOracleDiscard } = buildTrainingSentences(devGoldForTrain)
   const devAllBunsetsu = devAligned.map((s) => alignedToBunsetsu(s, 'gold'))
   const devAllGoldHeads = devAllBunsetsu.map((s) => s.map((b) => b.head))
-  const devTrainBunsetsu = devTrainSentences.map((s) => s.bunsetsu)
-  const devTrainGoldHeads = devTrainSentences.map((s) => s.bunsetsu.map((b) => b.head))
 
   const trainer = new AveragedPerceptronTrainer()
   const order = trainSentences.map((_, i) => i)
@@ -309,8 +308,8 @@ export async function train(
 
   const { threshold: pruneThreshold, uas: prunedDevUAS } = selectPruneThreshold(
     bestSnapshot,
-    devTrainBunsetsu,
-    devTrainGoldHeads,
+    devAllBunsetsu,
+    devAllGoldHeads,
     bestDevUAS,
   )
   const finalModel = roundWeights(pruneLowWeights(bestSnapshot, pruneThreshold), 3)

@@ -11,7 +11,8 @@ export interface Confidence {
    *  実際の attach/shift 判定には使われていない（末尾強制マージのため参考値）。 */
   score: number
   /** 次候補（head+1 または shift=0）との差。正で大きいほど拮抗が少ない（自信が強い）。
-   *  forced=true の場合は参考値。 */
+   *  forced=true の場合は参考値で、次候補との比較を行わないため常に margin === score
+   *  （文末=shift不可のため shift=0 規約と同値）。 */
   margin: number
   /** true なら、文末で残ったスタック要素が分類器の判定を経ずに強制的に直前の文節へ
    *  併合された（shift-reduce の末尾処理）。score/margin はこの強制判定には無関係の
