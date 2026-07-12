@@ -54,6 +54,7 @@ function decodeWithConfidence(
   return { heads, confidences }
 }
 
+/** 学習済み線形モデルで係り受けを解析する。bunsetsu は1文分を想定（複数文は非対応）。 */
 export function parseWithModel(
   bunsetsu: readonly Bunsetsu[],
   model: LinearModel,
@@ -76,6 +77,7 @@ export interface ParserOptions {
 }
 
 export interface Parser {
+  /** text は1文を想定（複数文のドキュメント入力・文分割は対象外。呼び出し側で文分割すること）。 */
   parse(text: string, confidence?: boolean): Promise<Bunsetsu[]>
   parseSync(tokens: readonly KuromojiToken[], confidence?: boolean): Bunsetsu[]
 }
