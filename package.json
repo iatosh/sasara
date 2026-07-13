@@ -1,7 +1,7 @@
 {
   "name": "sasara",
   "version": "0.1.0",
-  "description": "A Japanese bunsetsu-level dependency parser, no neural network required",
+  "description": "A lightweight Japanese bunsetsu-level dependency parser for npm.",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
