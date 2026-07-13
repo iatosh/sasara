@@ -1,7 +1,7 @@
 {
   "name": "sasara",
   "version": "0.1.0",
-  "description": "日本語文節係り受け解析ライブラリ",
+  "description": "A Japanese bunsetsu-level dependency parser, no neural network required",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
@@ -34,9 +34,21 @@
     "japanese",
     "nlp",
     "dependency-parsing",
-    "bunsetsu"
+    "bunsetsu",
+    "kuromoji",
+    "morphological-analysis",
+    "parser"
   ],
   "license": "MIT",
+  "author": "Satoshi Imamura",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iatosh/sasara.git"
+  },
+  "homepage": "https://github.com/iatosh/sasara#readme",
+  "bugs": {
+    "url": "https://github.com/iatosh/sasara/issues"
+  },
   "dependencies": {
     "kuromojin": "^3.0.1"
   },
