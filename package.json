@@ -11,14 +11,16 @@
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs",
       "require": "./dist/index.cjs"
-    }
+    },
+    "./model/model.json": "./model/model.json"
   },
   "bin": {
     "sasara": "./dist/cli.mjs"
   },
   "sideEffects": false,
   "files": [
-    "dist"
+    "dist",
+    "model/model.json"
   ],
   "scripts": {
     "build": "tsdown",
