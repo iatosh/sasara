@@ -7,10 +7,11 @@ import { collectArcSamples } from './collect-arc-samples.js'
 
 const SIZE = 400
 const MARGIN = 40
-const PLOT = SIZE - 2 * MARGIN
+const MARGIN_LEFT = 60
+const PLOT = SIZE - MARGIN - MARGIN_LEFT
 
 function toPlotX(fraction: number): number {
-  return MARGIN + fraction * PLOT
+  return MARGIN_LEFT + fraction * PLOT
 }
 
 function toPlotY(fraction: number): number {
@@ -22,15 +23,15 @@ function renderSvg(bins: readonly { count: number; meanPredicted: number; actual
   const maxCount = Math.max(...populated.map((b) => b.count))
 
   const axisLines = [
-    `<line x1="${MARGIN}" y1="${SIZE - MARGIN}" x2="${SIZE - MARGIN}" y2="${SIZE - MARGIN}" stroke="currentColor" stroke-width="1"/>`,
-    `<line x1="${MARGIN}" y1="${MARGIN}" x2="${MARGIN}" y2="${SIZE - MARGIN}" stroke="currentColor" stroke-width="1"/>`,
+    `<line x1="${MARGIN_LEFT}" y1="${SIZE - MARGIN}" x2="${SIZE - MARGIN}" y2="${SIZE - MARGIN}" stroke="currentColor" stroke-width="1"/>`,
+    `<line x1="${MARGIN_LEFT}" y1="${MARGIN}" x2="${MARGIN_LEFT}" y2="${SIZE - MARGIN}" stroke="currentColor" stroke-width="1"/>`,
   ].join('\n  ')
 
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => {
     const label = `${Math.round(t * 100)}%`
     return [
       `<text x="${toPlotX(t)}" y="${SIZE - MARGIN + 16}" font-size="10" text-anchor="middle" fill="currentColor">${label}</text>`,
-      `<text x="${MARGIN - 8}" y="${toPlotY(t) + 3}" font-size="10" text-anchor="end" fill="currentColor">${label}</text>`,
+      `<text x="${MARGIN_LEFT - 8}" y="${toPlotY(t) + 3}" font-size="10" text-anchor="end" fill="currentColor">${label}</text>`,
     ].join('\n  ')
   })
 
@@ -55,7 +56,7 @@ function renderSvg(bins: readonly { count: number; meanPredicted: number; actual
   ${diagonal}
   ${polyline}
   ${dots}
-  <text x="${SIZE / 2}" y="${SIZE - 8}" font-size="11" text-anchor="middle" fill="currentColor">predicted probability</text>
+  <text x="${(SIZE + MARGIN_LEFT - MARGIN) / 2}" y="${SIZE - 8}" font-size="11" text-anchor="middle" fill="currentColor">predicted probability</text>
   <text x="12" y="${SIZE / 2}" font-size="11" text-anchor="middle" fill="currentColor" transform="rotate(-90 12 ${SIZE / 2})">observed accuracy</text>
 </svg>
 `
