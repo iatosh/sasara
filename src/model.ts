@@ -1,5 +1,3 @@
-import { readFile } from 'node:fs/promises'
-
 /** Platt較正の係数。 P(correct) = 1 / (1 + exp(a*|score| + b)) */
 export interface Calibration {
   a: number
@@ -34,7 +32,14 @@ export class LinearModel {
     return 1 / (1 + Math.exp(cal.a * absScore + cal.b))
   }
 
+  /**
+   * node:fs/promises 経由でファイルから読み込む(Node専用)。ブラウザではファイルシステムが
+   * 無いため使えない - fetch() 等で取得したJSONを `new LinearModel(data)` に直接渡すか、
+   * loadParser({ model: data }) を使うこと。node:fs/promises は動的importにして、この
+   * メソッドを呼ばない限りバンドラがNode専用モジュールの解決を要求しないようにしている。
+   */
   static async load(path: string): Promise<LinearModel> {
+    const { readFile } = await import('node:fs/promises')
     const raw = await readFile(path, 'utf-8')
     return new LinearModel(JSON.parse(raw) as LinearModelData)
   }

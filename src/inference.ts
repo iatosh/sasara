@@ -2,7 +2,7 @@ import { tokenize } from 'kuromojin'
 import { chunk } from './chunker.js'
 import { extractFeatures, PartialTree } from './features.js'
 import { parseRuleBased, runShiftReduce } from './parser.js'
-import { LinearModel } from './model.js'
+import { LinearModel, type LinearModelData } from './model.js'
 import type { Bunsetsu, KuromojiToken } from './types.js'
 
 /**
@@ -78,7 +78,14 @@ export function parseWithModel(
 }
 
 export interface ParserOptions {
+  /** node:fs/promises でファイルから読み込む(Node専用)。model と併用時は model を優先。 */
   modelPath?: string
+  /**
+   * パース済みのモデルJSONを直接渡す。ブラウザ等ファイルシステムが無い環境では
+   * こちらを使う（例: `fetch('/assets/model.json').then(r => r.json())`）。
+   * modelPath と両方省略した場合はルールベース解析にフォールバックする。
+   */
+  model?: LinearModelData
   confidence?: boolean
   /** kuromoji 辞書ファイルの場所（ブラウザ環境等、Node のデフォルト探索が使えない
    *  場合に指定する）。kuromojin の tokenize() にそのまま渡す。 */
@@ -92,7 +99,11 @@ export interface Parser {
 }
 
 export async function loadParser(options: ParserOptions = {}): Promise<Parser> {
-  const model = options.modelPath ? await LinearModel.load(options.modelPath) : undefined
+  const model = options.model
+    ? new LinearModel(options.model)
+    : options.modelPath
+      ? await LinearModel.load(options.modelPath)
+      : undefined
   const defaultConfidence = options.confidence ?? false
 
   const parseSync: Parser['parseSync'] = (tokens, confidence) => {

@@ -1,7 +1,7 @@
 import { tokenize } from 'kuromojin'
 import { describe, expect, it } from 'vitest'
 import { chunk } from '../src/chunker.js'
-import { parseWithModel, type Confidence } from '../src/inference.js'
+import { loadParser, parseWithModel, type Confidence } from '../src/inference.js'
 import { LinearModel } from '../src/model.js'
 import type { Bunsetsu } from '../src/types.js'
 
@@ -46,5 +46,21 @@ describe('parseWithModel confidence', () => {
     >
 
     expect(result[0]!.confidence!.forced).toBe(false)
+  })
+})
+
+describe('loadParser', () => {
+  it('accepts a pre-parsed model object via options.model (no filesystem access) - the browser path', async () => {
+    const parser = await loadParser({ model: { bias: 1, weights: {} } })
+    const result = await parser.parse('猫が寝る。', true)
+    // model-driven decode ran (confidence present), not the rule-based fallback
+    expect((result[0] as { confidence?: unknown }).confidence).not.toBeUndefined()
+  })
+
+  it('falls back to rule-based parsing when neither model nor modelPath is given', async () => {
+    const parser = await loadParser()
+    const result = await parser.parse('猫が寝る。', true)
+    // rule-based path never attaches a confidence field at all
+    expect((result[0] as { confidence?: unknown }).confidence).toBeUndefined()
   })
 })

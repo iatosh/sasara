@@ -5,6 +5,7 @@ import type { Bunsetsu, KuromojiToken } from './types.js'
 
 export { loadParser, parseWithModel } from './inference.js'
 export type { Parser, ParserOptions, Confidence } from './inference.js'
+export type { LinearModelData, Calibration } from './model.js'
 export type { Bunsetsu, KuromojiToken }
 
 /**

@@ -83,6 +83,8 @@ UD_Japanese-GSD（train 7,050文、dev 507文、test 543文中507文で評価。
 | GSD test | **83.31%** | 87.15%（P=84.71% R=89.74%） |
 | PUD（ドメイン外） | **81.41%** | 89.77%（P=86.30% R=93.52%） |
 
+UAS は正解の文節境界（gold segmentation）を前提とした、係り先パーサ単体の精度です。文節境界 F1 は別集計で、チャンカーが文を実際にどれだけ正しく文節分割できるかを表します。両方の誤りを含む end-to-end（自動チャンク→パース）の精度はこれらより低くなります。
+
 参考: ルールベース版（モデル無し）の UAS は GSD test で54.66%、PUD で52.32%。
 
 model.json のサイズは 560,048 bytes（約550KB）。
@@ -121,18 +123,21 @@ Brier score（全アーク）: 0.1237。
 
 ## ブラウザでの利用
 
-`kuromojin` はブラウザ環境では辞書ファイルの場所を明示的に指定する必要があります。`dicPath` オプションで指定してください（`kuromojin.tokenize()` にそのまま渡されます）。
+`modelPath`（`node:fs/promises` でファイルを読む）はブラウザでは使えません。代わりに `model` オプションで、`fetch()` 等で取得しパース済みのJSONオブジェクトを直接渡してください。
+
+また `kuromojin` はブラウザ環境では辞書ファイルの場所を明示的に指定する必要があります。`dicPath` オプションで指定してください（`kuromojin.tokenize()` にそのまま渡されます）。
 
 ```js
 import { loadParser } from 'sasara'
 
+const model = await fetch('/assets/model.json').then((r) => r.json())
 const parser = await loadParser({
-  modelPath: '/assets/model.json',
+  model,
   dicPath: '/assets/dict/', // kuromoji辞書ファイル(.dat.gz)を配置したパス
 })
 ```
 
-`parse(text, dicPath)` にも同様に渡せます。
+`parse(text, dicPath)` にも `dicPath` を同様に渡せます。
 
 ## ライセンス
 
