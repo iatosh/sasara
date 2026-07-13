@@ -101,47 +101,12 @@ interface Confidence {
 
 ## Accuracy
 
-Trained on UD_Japanese-GSD (7,050 training sentences), evaluated on the GSD test set and on UD_Japanese-PUD (an out-of-domain parallel corpus of news and Wikipedia text).
-
 | Dataset | UAS (head accuracy, root excluded) | Bunsetsu boundary F1 |
 |---|---|---|
-| GSD test | **83.31%** | 87.15% (P=84.71% / R=89.74%) |
-| PUD (out-of-domain) | **81.41%** | 89.77% (P=86.30% / R=93.52%) |
+| GSD test | **83.31%** | 87.15% |
+| PUD (out-of-domain) | **81.41%** | 89.77% |
 
-> [!IMPORTANT]
-> UAS is measured against gold bunsetsu segmentation, i.e. it is the accuracy of the attachment parser alone. Boundary F1 is a separate metric for the chunker. End-to-end accuracy (automatic chunking followed by parsing) is lower than either number, since it compounds both error sources.
-
-Sentences whose tokenization is inconsistent with kuromoji are excluded from evaluation (507 of 543 GSD test sentences; 951 of 1,000 PUD sentences). The trained `model.json` is 560,048 bytes.
-
-### How trustworthy is `probability`?
-
-`probability` comes from fitting Platt scaling (a sigmoid) to pairs of `|score|` and decision correctness. The discriminative power of `|score|` itself is AUROC 0.81 (dev set, non-forced decisions) — strong enough for practical thresholding.
-
-Calibration quality (dev set, predicted probability vs. observed accuracy per bin):
-
-| Predicted | Count | Mean predicted | Observed accuracy |
-|---|---|---|---|
-| 50–60% | 137 | 58.7% | 66.4% |
-| 60–70% | 473 | 64.8% | 61.5% |
-| 70–80% | 554 | 75.2% | 76.0% |
-| 80–90% | 821 | 85.5% | 84.8% |
-| 90–100% | 1,348 | 94.6% | 95.1% |
-
-Brier score: 0.1237 (all arcs). Forced merges (`forced=true`, ~35% of all attachments) have nearly the same error rate as classifier decisions (16.1% vs. 17.4%), so the same calibration is applied to both.
-
-## Algorithm
-
-1. Morphological analysis with [kuromojin](https://github.com/azu/kuromojin) (IPAdic)
-2. Rule-based chunking into bunsetsu using IPAdic part-of-speech tags (independent words start a new bunsetsu; function words, suffixes, and punctuation attach to the previous one; compound nouns merge)
-3. Dependency attachment by shift-reduce parsing. Japanese bunsetsu dependencies obey strong constraints — every dependency points rightward, dependencies never cross, and the sentence-final bunsetsu is the root. Each decision point (merge a bunsetsu into its stack neighbor or not) is scored by an **averaged-perceptron linear model**, in the family of Sassano's (2004) linear-time shift-reduce method
-4. Features include POS, surface form, and inflection of the head and tail morphemes of both bunsetsu, particle identity (は, が, を, に, ...), bucketed distance, intervening commas and brackets, dynamic partial-tree information (e.g. the particle set of dependents already attached to a candidate head), and conjunctions of these. Surface forms seen fewer than 3 times in training are collapsed into a shared bucket to curb vocabulary overfitting
-5. Bunsetsu still unattached at the end of the sentence are force-merged into the final bunsetsu (detectable via `confidence.forced`)
-
-## Limitations
-
-- Input is assumed to be a single sentence (sentence splitting is up to the caller)
-- Morphological analysis depends on the IPAdic tagset (UniDic and other dictionaries are not supported)
-- Structures that violate the rightward/non-crossing/single-root constraints (e.g. inversion) cannot be represented
+Full evaluation conventions, confidence calibration details, and the algorithm description live in [docs/evaluation.md](./docs/evaluation.md) and [docs/algorithm.md](./docs/algorithm.md).
 
 ## Browser usage
 
