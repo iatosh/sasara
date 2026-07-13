@@ -265,6 +265,13 @@ export interface TrainOptions {
   surfaceFilter?: SurfaceFilter
   /** エポックごとのシャッフルを再現可能にするシード。未指定なら現状通り Math.random()。 */
   seed?: number
+  /**
+   * 学習データを差し替える(デフォルトは dataDir 内の ja_gsd-ud-train.conllu を読み込む)。
+   * 訓練データ構成の実験(例: 他コーパスを混ぜた場合の比較)用フック。dev による
+   * epoch選択・pruning閾値選択は常に dataDir の ja_gsd-ud-dev.conllu を使う(このフックの
+   * 対象外)。
+   */
+  trainGoldOverride?: Bunsetsu[][]
 }
 
 export interface TrainReport {
@@ -291,7 +298,9 @@ export async function train(
   modelOutPath: string,
   options: TrainOptions = { epochs: 20 },
 ): Promise<TrainReport> {
-  const trainGold = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-train.conllu'))
+  const trainGold =
+    options.trainGoldOverride ??
+    (await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-train.conllu')))
 
   // Load dev data: keep raw GoldSentence[] for full-alignment evaluation
   const devSource = await readFile(path.join(dataDir, 'ja_gsd-ud-dev.conllu'), 'utf-8')
