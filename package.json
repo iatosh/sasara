@@ -15,7 +15,7 @@
     "./model/model.json": "./model/model.json"
   },
   "bin": {
-    "sasara": "./dist/cli.mjs"
+    "sasara": "dist/cli.mjs"
   },
   "sideEffects": false,
   "files": [
