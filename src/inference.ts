@@ -80,6 +80,9 @@ export function parseWithModel(
 export interface ParserOptions {
   modelPath?: string
   confidence?: boolean
+  /** kuromoji 辞書ファイルの場所（ブラウザ環境等、Node のデフォルト探索が使えない
+   *  場合に指定する）。kuromojin の tokenize() にそのまま渡す。 */
+  dicPath?: string
 }
 
 export interface Parser {
@@ -102,7 +105,9 @@ export async function loadParser(options: ParserOptions = {}): Promise<Parser> {
 
   return {
     parse(text, confidence) {
-      return tokenize(text).then((tokens) => parseSync(tokens, confidence))
+      return tokenize(text, options.dicPath ? { dicPath: options.dicPath } : undefined).then(
+        (tokens) => parseSync(tokens, confidence),
+      )
     },
     parseSync,
   }
