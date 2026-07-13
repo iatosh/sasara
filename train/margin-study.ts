@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { LinearModel } from '../src/model.js'
-import { parseWithModel, type Confidence } from '../src/inference.js'
+import { extractFeatures, PartialTree } from '../src/features.js'
+import { runShiftReduce } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
 import { alignAll } from './align.js'
 import { parseConlluGold } from './gold.js'
@@ -16,6 +17,51 @@ interface Sample {
   correct: boolean
 }
 
+/**
+ * Standalone re-run of shift-reduce with margin (score vs next-candidate score)
+ * tracked. margin was rejected from the public Confidence API after this study
+ * found its AUROC (~0.59-0.60) barely above chance vs |score|'s ~0.81-0.82 - this
+ * function exists only to keep that measurement reproducible, decoupled from
+ * inference.ts's decodeWithConfidence (which no longer computes margin at all).
+ */
+function decodeWithMargin(
+  bunsetsu: readonly Bunsetsu[],
+  model: LinearModel,
+): Array<{ dep: number; head: number; margin: number; score: number; forced: boolean }> {
+  const partialTree = new PartialTree()
+  const records: Array<{ dep: number; head: number; margin: number; score: number; forced: boolean }> =
+    []
+  const recorded = new Set<number>()
+
+  const scoreAt = (dep: number, head: number) =>
+    model.score(extractFeatures(bunsetsu, dep, head, partialTree))
+
+  runShiftReduce(
+    bunsetsu.length,
+    (dep, head) => {
+      const s = scoreAt(dep, head)
+      const nextHead = head + 1 < bunsetsu.length ? head + 1 : null
+      const nextS = nextHead !== null ? scoreAt(dep, nextHead) : 0
+      const attach = s > 0
+      if (attach) {
+        records.push({ dep, head, margin: s - nextS, score: s, forced: false })
+        recorded.add(dep)
+      }
+      return attach
+    },
+    (dep, head) => {
+      if (!recorded.has(dep)) {
+        const s = scoreAt(dep, head)
+        records.push({ dep, head, margin: s, score: s, forced: true })
+        recorded.add(dep)
+      }
+      partialTree.record(bunsetsu, dep, head)
+    },
+  )
+
+  return records
+}
+
 export async function collectSamples(conlluPath: string, modelPath: string): Promise<Sample[]> {
   const model = await LinearModel.load(modelPath)
   const source = await readFile(conlluPath, 'utf-8')
@@ -26,19 +72,15 @@ export async function collectSamples(conlluPath: string, modelPath: string): Pro
   for (const sentence of aligned) {
     const goldBunsetsu = alignedToBunsetsu(sentence, 'gold')
     const goldHeads = goldBunsetsu.map((b) => b.head)
-    const blank = alignedToBunsetsu(sentence, 'none')
-    const predicted = parseWithModel(blank, model, true) as Array<
-      Bunsetsu & { confidence: Confidence | null }
-    >
-    predicted.forEach((b, i) => {
-      if (b.confidence === null) return // root: never attaches, no confidence
+    const blank: Bunsetsu[] = alignedToBunsetsu(sentence, 'none')
+    for (const r of decodeWithMargin(blank, model)) {
       samples.push({
-        margin: b.confidence.margin,
-        score: b.confidence.score,
-        forced: b.confidence.forced,
-        correct: b.head === goldHeads[i],
+        margin: r.margin,
+        score: r.score,
+        forced: r.forced,
+        correct: r.head === goldHeads[r.dep],
       })
-    })
+    }
   }
   return samples
 }
