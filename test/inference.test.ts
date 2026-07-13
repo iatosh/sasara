@@ -57,10 +57,16 @@ describe('loadParser', () => {
     expect((result[0] as { confidence?: unknown }).confidence).not.toBeUndefined()
   })
 
-  it('falls back to rule-based parsing when neither model nor modelPath is given', async () => {
+  it('auto-resolves the bundled model when neither model nor modelPath is given', async () => {
     const parser = await loadParser()
     const result = await parser.parse('猫が寝る。', true)
-    // rule-based path never attaches a confidence field at all
-    expect((result[0] as { confidence?: unknown }).confidence).toBeUndefined()
+    // real ML confidence present - no silent rule-based fallback
+    expect((result[0] as { confidence?: unknown }).confidence).not.toBeUndefined()
+  })
+
+  it('throws a descriptive error when the bundled model cannot be resolved', async () => {
+    // simulate an environment where node:fs/promises exists but the relative model path
+    // doesn't resolve (closest we can get to "browser" without actually removing fs)
+    await expect(loadParser({ modelPath: '/nonexistent/model.json' })).rejects.toThrow()
   })
 })

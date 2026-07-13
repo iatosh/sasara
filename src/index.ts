@@ -1,28 +1,28 @@
-import { tokenize } from 'kuromojin'
 import { chunk } from './chunker.js'
-import { parseRuleBased } from './parser.js'
-import type { Bunsetsu, KuromojiToken } from './types.js'
+import { loadParser } from './inference.js'
+import type { Bunsetsu } from './types.js'
 
 export { loadParser, parseWithModel } from './inference.js'
 export type { Parser, ParserOptions, Confidence } from './inference.js'
 export type { LinearModelData, Calibration } from './model.js'
-export type { Bunsetsu, KuromojiToken }
+export { chunk }
+export type { Bunsetsu, KuromojiToken } from './types.js'
+
+let defaultParser: ReturnType<typeof loadParser> | undefined
 
 /**
- * 文を kuromojin で形態素解析し、ルールベース係り受けを付与する（後方互換）。
+ * 同梱の学習済みモデルで解析する便利関数。モデルは初回呼び出し時に自動解決してキャッシュする
+ * （dicPath を指定した呼び出しはキャッシュを使わず毎回モデルを読み込み直す - ブラウザ等で
+ * dicPath を必要とする環境では代わりに loadParser() を直接使うことを推奨）。
  * 入力は1文を想定（複数文のドキュメント入力・文分割は対象外。呼び出し側で文分割すること）。
- * dicPath は kuromoji 辞書ファイルの場所（ブラウザ環境等、Node のデフォルト探索が
- * 使えない場合に指定する）。kuromojin の tokenize() にそのまま渡す。
+ * ルールベース解析へのフォールバックはしない - モデルが解決できない環境では例外を投げる。
  */
 export async function parse(text: string, dicPath?: string): Promise<Bunsetsu[]> {
-  const tokens = await tokenize(text, dicPath ? { dicPath } : undefined)
-  return parseSync([...tokens])
-}
-
-/**
- * kuromojin トークン列から解析する（textlint 等での再利用向け、後方互換）。
- * 入力は1文分のトークン列を想定（複数文のドキュメント入力は対象外）。
- */
-export function parseSync(tokens: readonly KuromojiToken[]): Bunsetsu[] {
-  return parseRuleBased(chunk(tokens))
+  if (dicPath !== undefined) {
+    const parser = await loadParser({ dicPath })
+    return parser.parse(text)
+  }
+  defaultParser ??= loadParser()
+  const parser = await defaultParser
+  return parser.parse(text)
 }

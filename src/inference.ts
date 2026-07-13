@@ -1,7 +1,7 @@
 import { tokenize } from 'kuromojin'
 import { chunk } from './chunker.js'
 import { extractFeatures, PartialTree } from './features.js'
-import { parseRuleBased, runShiftReduce } from './parser.js'
+import { runShiftReduce } from './parser.js'
 import { LinearModel, type LinearModelData } from './model.js'
 import type { Bunsetsu, KuromojiToken } from './types.js'
 
@@ -83,7 +83,9 @@ export interface ParserOptions {
   /**
    * パース済みのモデルJSONを直接渡す。ブラウザ等ファイルシステムが無い環境では
    * こちらを使う（例: `fetch('/assets/model.json').then(r => r.json())`）。
-   * modelPath と両方省略した場合はルールベース解析にフォールバックする。
+   * modelPath と両方省略した場合は同梱の model/model.json を自動解決して使う(Node)。
+   * 自動解決できない環境(ブラウザ等)ではエラーを投げる - ルールベース解析への
+   * 黙ったフォールバックはしない。
    */
   model?: LinearModelData
   confidence?: boolean
@@ -98,20 +100,38 @@ export interface Parser {
   parseSync(tokens: readonly KuromojiToken[], confidence?: boolean): Bunsetsu[]
 }
 
+/**
+ * model/modelPath 未指定時、同梱の model/model.json を node:fs/promises + このモジュール
+ * からの相対パスで解決する(dist/にビルドされてもmodel/はdist/の兄弟ディレクトリなので
+ * '../model/model.json' で届く)。ブラウザ等 fs もこの相対パスも使えない環境では、原因を
+ * 特定できるエラーメッセージとともに失敗する。
+ */
+async function loadDefaultModel(): Promise<LinearModel> {
+  try {
+    const { readFile } = await import('node:fs/promises')
+    const url = new URL('../model/model.json', import.meta.url)
+    const raw = await readFile(url, 'utf-8')
+    return new LinearModel(JSON.parse(raw) as LinearModelData)
+  } catch (err) {
+    throw new Error(
+      '同梱モデル(model/model.json)の自動解決に失敗しました。ブラウザ等 node:fs/promises が ' +
+        '使えない環境では loadParser({ model }) に fetch() 等で取得したモデルJSONを直接渡して' +
+        `ください。(原因: ${(err as Error).message})`,
+    )
+  }
+}
+
 export async function loadParser(options: ParserOptions = {}): Promise<Parser> {
   const model = options.model
     ? new LinearModel(options.model)
     : options.modelPath
       ? await LinearModel.load(options.modelPath)
-      : undefined
+      : await loadDefaultModel()
   const defaultConfidence = options.confidence ?? false
 
   const parseSync: Parser['parseSync'] = (tokens, confidence) => {
     const bunsetsu = chunk([...tokens])
-    if (model) {
-      return parseWithModel(bunsetsu, model, confidence ?? defaultConfidence)
-    }
-    return parseRuleBased(bunsetsu)
+    return parseWithModel(bunsetsu, model, confidence ?? defaultConfidence)
   }
 
   return {
