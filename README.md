@@ -99,6 +99,24 @@ interface Confidence {
 }
 ```
 
+## CLI
+
+```bash
+npx sasara "太郎は花子に本を渡した。"
+# 太郎は------D
+# │ 花子に--D
+# │ │ 本を-D
+# 渡した。
+```
+
+`-f, --format <tree|list|json>` switches output format (default `tree`, CaboCha-style); `-c, --confidence` annotates each bunsetsu with its attach probability, e.g. `(0.91)` or `(0.91*)` for a forced merge. Omit the text argument to read sentences from stdin, one per line:
+
+```bash
+echo "太郎は花子に本を渡した。" | npx sasara -f json -c | jq '.[].surface'
+```
+
+See `sasara --help` for the full option list (`--model`, `--dic`, `--chunk`).
+
 ## Accuracy
 
 | Dataset | UAS (head accuracy, root excluded) | Bunsetsu boundary F1 |

@@ -99,6 +99,24 @@ interface Confidence {
 }
 ```
 
+## CLI
+
+```bash
+npx sasara "太郎は花子に本を渡した。"
+# 太郎は------D
+# │ 花子に--D
+# │ │ 本を-D
+# 渡した。
+```
+
+`-f, --format <tree|list|json>` で出力形式を切り替えられます（デフォルトは `tree`、CaboCha風）。`-c, --confidence` で各文節に係り先判定の確率を注記します（例: `(0.91)`、強制併合は `(0.91*)`）。text 引数を省略すると標準入力から1行=1文として読み込みます。
+
+```bash
+echo "太郎は花子に本を渡した。" | npx sasara -f json -c | jq '.[].surface'
+```
+
+全オプション（`--model`、`--dic`、`--chunk` 等）は `sasara --help` を参照してください。
+
 ## 精度
 
 | データセット | UAS（係り先正解率、root除外） | 文節境界 F1 |
