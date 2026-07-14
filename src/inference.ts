@@ -114,9 +114,9 @@ async function loadDefaultModel(): Promise<LinearModel> {
     return new LinearModel(JSON.parse(raw) as LinearModelData)
   } catch (err) {
     throw new Error(
-      '同梱モデル(model/model.json)の自動解決に失敗しました。ブラウザ等 node:fs/promises が ' +
-        '使えない環境では loadParser({ model }) に fetch() 等で取得したモデルJSONを直接渡して' +
-        `ください。(原因: ${(err as Error).message})`,
+      'Failed to auto-resolve the bundled model (model/model.json). In environments where ' +
+        "node:fs/promises isn't available (e.g. a browser), pass the model JSON directly to " +
+        `loadParser({ model }), fetched via fetch() or similar. (cause: ${(err as Error).message})`,
     )
   }
 }

@@ -56,7 +56,7 @@ async function main(): Promise<void> {
 
   const sentences = opts.text !== undefined ? [opts.text] : await readStdinSentences()
   if (sentences.length === 0) {
-    console.error('入力がありません。文をコマンドライン引数で渡すか、標準入力にパイプしてください。')
+    console.error('No input. Pass a sentence as a command-line argument or pipe it via stdin.')
     console.error(`\n${HELP_TEXT}`)
     process.exitCode = 1
     return
