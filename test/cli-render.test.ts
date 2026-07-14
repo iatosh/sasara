@@ -1,24 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { displayWidth, formatConfidence, renderJson, renderList, renderTree } from '../src/cli-render.js'
+import { formatConfidence, renderJson, renderList, renderTree } from '../src/cli-render.js'
 import type { Bunsetsu } from '../src/types.js'
 
 function b(index: number, surface: string, head: number | null, confidence?: unknown): Bunsetsu {
   return { index, tokens: [], surface, head, ...(confidence !== undefined ? { confidence } : {}) } as Bunsetsu
 }
-
-describe('displayWidth', () => {
-  it('counts ASCII as width 1', () => {
-    expect(displayWidth('abc')).toBe(3)
-  })
-
-  it('counts CJK as width 2', () => {
-    expect(displayWidth('太郎')).toBe(4)
-  })
-
-  it('mixes half and full width', () => {
-    expect(displayWidth('a太b')).toBe(4)
-  })
-})
 
 describe('formatConfidence', () => {
   it('returns empty string for null/undefined', () => {
@@ -60,29 +46,29 @@ describe('renderJson', () => {
 })
 
 describe('renderTree', () => {
-  it('renders a root-only single bunsetsu with no dashes', () => {
-    expect(renderTree([b(0, '渡した。', null)])).toBe('渡した。')
+  it('renders a root-only single bunsetsu with just its index and surface', () => {
+    expect(renderTree([b(0, '渡した。', null)])).toBe('[0] 渡した。')
   })
 
-  it('draws a dash run and D toward a later head', () => {
+  it('renders the root first, then its child indented one level', () => {
     const sentence = [b(0, '太郎は', 1), b(1, '渡した。', null)]
-    const lines = renderTree(sentence).split('\n')
-    expect(lines).toHaveLength(2)
-    expect(lines[0]).toMatch(/^太郎は-+D$/)
-    expect(lines[1]).toBe('渡した。')
+    expect(renderTree(sentence)).toBe('[1] 渡した。\n└── [0] 太郎は')
   })
 
-  it('indents a bunsetsu whose head spans over a later line', () => {
-    // 0 depends on 2, spanning over line 1, so line 1 should be indented one level
-    const sentence = [b(0, '太郎は', 2), b(1, '花子が', 2), b(2, '来た。', null)]
-    const lines = renderTree(sentence).split('\n')
-    expect(lines[1]!.startsWith('│ ')).toBe(true)
-    expect(lines[0]!.startsWith('│')).toBe(false)
+  it('lists siblings in original sentence order with ├── and a final └──', () => {
+    const sentence = [b(0, '太郎は', 2), b(1, '花子に', 2), b(2, '渡した。', null)]
+    expect(renderTree(sentence)).toBe('[2] 渡した。\n├── [0] 太郎は\n└── [1] 花子に')
   })
 
-  it('appends confidence annotation before the dash run', () => {
+  it('nests grandchildren under a non-last sibling with a continuing │ prefix', () => {
+    const sentence = [b(0, '太郎は', 3), b(1, '本を', 2), b(2, '読んでいる', 3), b(3, '。', null)]
+    const lines = renderTree(sentence).split('\n')
+    expect(lines).toEqual(['[3] 。', '├── [0] 太郎は', '└── [2] 読んでいる', '    └── [1] 本を'])
+  })
+
+  it('appends confidence after the surface text', () => {
     const sentence = [b(0, '太郎は', 1, { score: 2, probability: 0.8, forced: true }), b(1, '来た。', null)]
     const out = renderTree(sentence, { confidence: true })
-    expect(out.split('\n')[0]).toMatch(/^太郎は \(0\.80\*\)-+D$/)
+    expect(out.split('\n')[1]).toBe('└── [0] 太郎は (0.80*)')
   })
 })

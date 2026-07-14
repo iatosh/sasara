@@ -3,26 +3,6 @@ import type { Bunsetsu } from './types.js'
 
 type WithConfidence = Bunsetsu & { confidence?: Confidence | null }
 
-function isFullWidthCodePoint(cp: number): boolean {
-  return (
-    (cp >= 0x1100 && cp <= 0x115f) || // Hangul Jamo
-    (cp >= 0x2e80 && cp <= 0xa4cf && cp !== 0x303f) || // CJK radicals .. Yi (includes hiragana/katakana/kanji)
-    (cp >= 0xac00 && cp <= 0xd7a3) || // Hangul syllables
-    (cp >= 0xf900 && cp <= 0xfaff) || // CJK compatibility ideographs
-    (cp >= 0xff00 && cp <= 0xff60) || // fullwidth forms
-    (cp >= 0xffe0 && cp <= 0xffe6)
-  )
-}
-
-/** Monospace display width, counting CJK/fullwidth characters as 2 columns. */
-export function displayWidth(text: string): number {
-  let width = 0
-  for (const ch of text) {
-    width += isFullWidthCodePoint(ch.codePointAt(0)!) ? 2 : 1
-  }
-  return width
-}
-
 /** `(0.91)`, or `(0.91*)` for a forced end-of-sentence merge. Empty string when no confidence is present. */
 export function formatConfidence(confidence: Confidence | null | undefined): string {
   if (confidence == null) return ''
@@ -55,39 +35,42 @@ export interface RenderTreeOptions {
   confidence?: boolean
 }
 
-const DASH_UNIT = 4
-
 /**
- * CaboCha-flavored dependency tree: one line per bunsetsu in original sentence
- * order, indented by how many earlier bunsetsu still have a pending dependency
- * past this line, with a dash run reaching toward the head (further heads get
- * longer runs). Not a byte-identical reimplementation of CaboCha's own layout
- * algorithm, just a readable approximation of the same visual idea.
+ * Root-down dependency tree, `tree`-command style: the sentence-final bunsetsu
+ * (head === null) is the top line, and each bunsetsu is nested under its head
+ * as a child, recursively. Children are listed in original sentence order.
+ * Structure symbols (├── └── │) live only at line start, so nothing needs to
+ * line up with the surface text that follows - unlike a CJK-aware end-of-line
+ * alignment scheme, this is immune to display-width/font differences.
  */
 export function renderTree(bunsetsu: readonly Bunsetsu[], options: RenderTreeOptions = {}): string {
   const { confidence = false } = options
-  const heads = bunsetsu.map((b) => b.head)
-  const lines: string[] = []
-
-  for (let i = 0; i < bunsetsu.length; i++) {
-    let depth = 0
-    for (let j = 0; j < i; j++) {
-      if ((heads[j] ?? -1) > i) depth++
+  const childrenByHead = new Map<number, number[]>()
+  let rootIndex = -1
+  for (const b of bunsetsu) {
+    if (b.head === null) {
+      rootIndex = b.index
+    } else {
+      const siblings = childrenByHead.get(b.head)
+      if (siblings) siblings.push(b.index)
+      else childrenByHead.set(b.head, [b.index])
     }
-    const prefix = '│ '.repeat(depth)
-    const conf = confidence ? formatConfidence((bunsetsu[i] as WithConfidence).confidence) : ''
-    const text = bunsetsu[i]!.surface + conf
-    const head = heads[i]
-
-    if (head === null || head === undefined) {
-      lines.push(prefix + text)
-      continue
-    }
-    const jump = head - i
-    const targetWidth = jump * DASH_UNIT
-    const dashCount = Math.max(1, targetWidth - displayWidth(text))
-    lines.push(prefix + text + '-'.repeat(dashCount) + 'D')
   }
 
+  const lines: string[] = []
+  const visit = (index: number, prefix: string, branch: string): void => {
+    const b = bunsetsu[index]!
+    const conf = confidence ? formatConfidence((b as WithConfidence).confidence) : ''
+    lines.push(`${prefix}${branch}[${b.index}] ${b.surface}${conf}`)
+
+    const children = childrenByHead.get(index) ?? []
+    const childPrefix = prefix + (branch === '' ? '' : branch === '└── ' ? '    ' : '│   ')
+    children.forEach((childIndex, i) => {
+      const isLast = i === children.length - 1
+      visit(childIndex, childPrefix, isLast ? '└── ' : '├── ')
+    })
+  }
+
+  if (rootIndex !== -1) visit(rootIndex, '', '')
   return lines.join('\n')
 }

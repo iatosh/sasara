@@ -86,7 +86,7 @@ sentences from stdin (one sentence per line).
 
 Options:
   -f, --format <tree|list|json>  Output format (default: tree)
-                                    tree  CaboCha-style dependency tree
+                                    tree  root-down dependency tree (tree-command style)
                                     list  [index] surface -> target, one line per bunsetsu
                                     json  Bunsetsu[] as JSON (includes tokens)
   -c, --confidence               Annotate each bunsetsu with its attach probability,

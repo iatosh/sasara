@@ -103,13 +103,13 @@ interface Confidence {
 
 ```bash
 npx sasara "太郎は花子に本を渡した。"
-# 太郎は------D
-# │ 花子に--D
-# │ │ 本を-D
-# 渡した。
+# [3] 渡した。
+# ├── [0] 太郎は
+# ├── [1] 花子に
+# └── [2] 本を
 ```
 
-`-f, --format <tree|list|json>` switches output format (default `tree`, CaboCha-style); `-c, --confidence` annotates each bunsetsu with its attach probability, e.g. `(0.91)` or `(0.91*)` for a forced merge. Omit the text argument to read sentences from stdin, one per line:
+`-f, --format <tree|list|json>` switches output format (default `tree`, root-down dependency tree in `tree`-command style); `-c, --confidence` annotates each bunsetsu with its attach probability, e.g. `(0.91)` or `(0.91*)` for a forced merge. Omit the text argument to read sentences from stdin, one per line:
 
 ```bash
 echo "太郎は花子に本を渡した。" | npx sasara -f json -c | jq '.[].surface'
