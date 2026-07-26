@@ -6,7 +6,7 @@ A Japanese **bunsetsu-level dependency parser** for npm. Inference runs on a lig
 
 ## Features
 
-- **Small and fast** — the trained model is ~550KB. For a typical 10–20 bunsetsu sentence, parsing takes microseconds; morphological analysis dominates the runtime
+- **Small and fast** — the trained model is ~550KB, and a sentence takes ~0.1 ms end-to-end (the parser itself is 0.02 ms; morphological analysis dominates)
 - **Calibrated confidence scores** — each attachment decision can return a probability of being correct
 - **Browser-ready** — dictionary and model paths are injectable, so it bundles cleanly
 - **Written in TypeScript** — type definitions included
@@ -123,6 +123,15 @@ See `sasara --help` for the full option list (`--model`, `--dic`, `--chunk`).
 |---|---|---|
 | GSD test | **83.31%** | 87.15% |
 | PUD (out-of-domain) | **81.41%** | 89.77% |
+
+## Speed
+
+| Stage | Throughput | Per sentence |
+|---|---|---|
+| `parse()` end-to-end (incl. morphological analysis) | **9,951 ± 562 sent/s** | 0.101 ms |
+| Attachment decoding only | 45,750 ± 2,911 sent/s | 0.022 ms |
+
+Morphological analysis accounts for roughly 80% of end-to-end time, so kuromoji — not the parser — is the bottleneck. Measured on the GSD test set (507 sentences / 11,479 tokens) as the mean of 10 full passes on an Apple M5 Pro with Node.js 26; reproduce with `npx tsx train/evaluate.ts`.
 
 Full evaluation conventions, confidence calibration details, and the algorithm description live in [docs/evaluation.md](./docs/evaluation.md) and [docs/algorithm.md](./docs/algorithm.md).
 
