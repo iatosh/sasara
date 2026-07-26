@@ -1,7 +1,9 @@
+import { tokenize } from 'kuromojin'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chunk } from '../src/chunker.js'
+import { loadParser } from '../src/inference.js'
 import { LinearModel } from '../src/model.js'
 import { parseRuleBased } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
@@ -48,16 +50,110 @@ function f1FromCounts(counts: BoundaryCounts): { precision: number; recall: numb
   return { precision, recall, f1 }
 }
 
+/** 1回の計測につき全文を1周する。runs 周ぶんの秒数から平均と標準偏差を出す。 */
+export interface SpeedStat {
+  runs: number
+  sentencesPerSecond: number
+  /** sentencesPerSecond の標本標準偏差（runs < 2 のときは 0）。 */
+  sentencesPerSecondStdev: number
+  tokensPerSecond: number
+  msPerSentence: number
+}
+
+export interface SpeedReport {
+  /** 係り先決定のみ（形態素解析・チャンク済みの入力に対する decodeShiftReduce）。 */
+  parseOnly: SpeedStat
+  /** kuromoji の形態素解析とチャンカーを含む parse() 全体（辞書ロード後）。 */
+  endToEnd: SpeedStat
+}
+
 export interface EvaluateReport {
   sentences: number
+  tokens: number
   modelUAS: number
   baselineUAS: number
   boundaryF1: number
   boundaryPrecision: number
   boundaryRecall: number
+  /** speedRuns > 0 のときのみ計測する（既定では計測しない）。 */
+  speed?: SpeedReport
 }
 
-export async function evaluate(conlluPath: string, modelPath: string): Promise<EvaluateReport> {
+export interface EvaluateOptions {
+  /** 速度計測の反復回数。0 なら計測しない（既定）。1回だと揺れるので 10 程度を推奨。 */
+  speedRuns?: number
+}
+
+function summarizeSpeed(
+  secondsPerRun: readonly number[],
+  sentences: number,
+  tokens: number,
+): SpeedStat {
+  const rates = secondsPerRun.map((s) => sentences / s)
+  const mean = rates.reduce((a, b) => a + b, 0) / rates.length
+  const variance =
+    rates.length < 2
+      ? 0
+      : rates.reduce((acc, r) => acc + (r - mean) ** 2, 0) / (rates.length - 1)
+  const meanSeconds = secondsPerRun.reduce((a, b) => a + b, 0) / secondsPerRun.length
+  return {
+    runs: secondsPerRun.length,
+    sentencesPerSecond: mean,
+    sentencesPerSecondStdev: Math.sqrt(variance),
+    tokensPerSecond: tokens / meanSeconds,
+    msPerSentence: (meanSeconds * 1000) / sentences,
+  }
+}
+
+async function measureSpeed(
+  aligned: Awaited<ReturnType<typeof alignAll>>['sentences'],
+  modelPath: string,
+  runs: number,
+  totalTokens: number,
+): Promise<SpeedReport> {
+  const blanks = aligned.map((s) => alignedToBunsetsu(s, 'none'))
+  const texts = aligned.map((s) => s.tokens.map((t) => t.surface_form).join(''))
+  const model = await LinearModel.load(modelPath)
+  const parser = await loadParser({ modelPath })
+
+  // parser.parse() 相当を、kuromojin の LRU キャッシュを切って回す。キャッシュを効かせると
+  // 2周目以降は形態素解析が丸ごとスキップされ、end-to-end の値が実態から外れる。
+  // （kuromojin の型では dicPath が必須だが、実装は省略時に既定の辞書パスを解決する）
+  const uncached = { noCacheTokenize: true } as unknown as Parameters<typeof tokenize>[1]
+  const parseUncached = async (text: string): Promise<void> => {
+    const tokens = await tokenize(text, uncached)
+    parser.parseSync(tokens)
+  }
+
+  // JIT のウォームアップと kuromoji の辞書ロードを計測から外す。
+  for (const blank of blanks) decodeShiftReduce(blank, model)
+  for (const text of texts) await parseUncached(text)
+
+  const parseOnlySeconds: number[] = []
+  for (let i = 0; i < runs; i++) {
+    const start = process.hrtime.bigint()
+    for (const blank of blanks) decodeShiftReduce(blank, model)
+    parseOnlySeconds.push(Number(process.hrtime.bigint() - start) / 1e9)
+  }
+
+  const endToEndSeconds: number[] = []
+  for (let i = 0; i < runs; i++) {
+    const start = process.hrtime.bigint()
+    for (const text of texts) await parseUncached(text)
+    endToEndSeconds.push(Number(process.hrtime.bigint() - start) / 1e9)
+  }
+
+  return {
+    parseOnly: summarizeSpeed(parseOnlySeconds, aligned.length, totalTokens),
+    endToEnd: summarizeSpeed(endToEndSeconds, aligned.length, totalTokens),
+  }
+}
+
+export async function evaluate(
+  conlluPath: string,
+  modelPath: string,
+  options: EvaluateOptions = {},
+): Promise<EvaluateReport> {
   const model = await LinearModel.load(modelPath)
   const source = await readFile(conlluPath, 'utf-8')
   const golds = parseConlluGold(source)
@@ -67,6 +163,7 @@ export async function evaluate(conlluPath: string, modelPath: string): Promise<E
   const modelPredicted: Array<Array<number | null>> = []
   const baselinePredicted: Array<Array<number | null>> = []
   const boundaryCounts: BoundaryCounts = { tp: 0, fp: 0, fn: 0 }
+  let totalTokens = 0
 
   for (const sentence of aligned) {
     const goldBunsetsu = alignedToBunsetsu(sentence, 'gold')
@@ -74,6 +171,8 @@ export async function evaluate(conlluPath: string, modelPath: string): Promise<E
 
     const blank = alignedToBunsetsu(sentence, 'none')
     modelPredicted.push(decodeShiftReduce(blank, model))
+    totalTokens += sentence.tokens.length
+
     baselinePredicted.push(parseRuleBased(blank).map((b) => b.head))
 
     const predictedChunks = chunk(sentence.tokens)
@@ -89,24 +188,41 @@ export async function evaluate(conlluPath: string, modelPath: string): Promise<E
   const baselineUAS = computeUAS(baselinePredicted, goldHeads)
   const { precision, recall, f1 } = f1FromCounts(boundaryCounts)
 
+  const speedRuns = options.speedRuns ?? 0
+  const speed =
+    speedRuns > 0 ? await measureSpeed(aligned, modelPath, speedRuns, totalTokens) : undefined
+
   return {
     sentences: aligned.length,
+    tokens: totalTokens,
     modelUAS,
     baselineUAS,
     boundaryF1: f1,
     boundaryPrecision: precision,
     boundaryRecall: recall,
+    ...(speed ? { speed } : {}),
   }
+}
+
+const DEFAULT_SPEED_RUNS = 10
+
+function formatSpeed(label: string, stat: SpeedStat): string {
+  return (
+    `${label}: ${stat.sentencesPerSecond.toFixed(0)} ± ${stat.sentencesPerSecondStdev.toFixed(0)} sent/s, ` +
+    `${stat.tokensPerSecond.toFixed(0)} tok/s, ` +
+    `${stat.msPerSentence.toFixed(3)} ms/sent`
+  )
 }
 
 async function main(): Promise<void> {
   const root = path.dirname(fileURLToPath(import.meta.url))
   const conlluPath = process.argv[2] ?? path.join(root, 'data', 'ja_gsd-ud-test.conllu')
   const modelPath = process.argv[3] ?? path.join(path.dirname(root), 'model', 'model.json')
+  const speedRuns = Number(process.env.SPEED_RUNS ?? DEFAULT_SPEED_RUNS)
 
-  const report = await evaluate(conlluPath, modelPath)
+  const report = await evaluate(conlluPath, modelPath, { speedRuns })
 
-  console.log(`sentences: ${report.sentences}`)
+  console.log(`sentences: ${report.sentences}  tokens: ${report.tokens}`)
   console.log(`model UAS:    ${(report.modelUAS * 100).toFixed(2)}%`)
   console.log(`baseline UAS: ${(report.baselineUAS * 100).toFixed(2)}%`)
   console.log(`delta:        ${((report.modelUAS - report.baselineUAS) * 100).toFixed(2)}pt`)
@@ -114,6 +230,11 @@ async function main(): Promise<void> {
     `bunsetsu boundary F1: ${(report.boundaryF1 * 100).toFixed(2)}% ` +
       `(P=${(report.boundaryPrecision * 100).toFixed(2)}% R=${(report.boundaryRecall * 100).toFixed(2)}%)`,
   )
+  if (report.speed) {
+    console.log(`speed (mean of ${report.speed.parseOnly.runs} runs):`)
+    console.log(`  ${formatSpeed('parse only ', report.speed.parseOnly)}`)
+    console.log(`  ${formatSpeed('end-to-end ', report.speed.endToEnd)}`)
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
