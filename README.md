@@ -155,4 +155,4 @@ The model JSON ships in the package at `sasara/model/model.json`; copy it as an 
 
 - Code: [MIT](./LICENSE)
 - `model/model.json` is a derivative of [UD_Japanese-GSD](https://github.com/UniversalDependencies/UD_Japanese-GSD) (curated by Megagon Labs) and is therefore licensed **CC BY-SA 4.0**. Commercial use is allowed; redistribution and modification require attribution to the source corpus and the same license
-- [UD_Japanese-PUD](https://github.com/UniversalDependencies/UD_Japanese-PUD) (CC BY-SA 4.0) is used for evaluation only and is not included in the distribution
+- [UD_Japanese-PUD](https://github.com/UniversalDependencies/UD_Japanese-PUD) (CC BY-SA 3.0) is used for evaluation only and is not included in the distribution

@@ -155,4 +155,4 @@ const parser = await loadParser({
 
 - コード: [MIT](./LICENSE)
 - `model/model.json`: [UD_Japanese-GSD](https://github.com/UniversalDependencies/UD_Japanese-GSD)（Megagon Labs 整備）から学習した派生物のため **CC BY-SA 4.0** です。商用利用できますが、再配布・改変時は元コーパスへの帰属表示と同ライセンスでの継承が必要です
-- 評価には [UD_Japanese-PUD](https://github.com/UniversalDependencies/UD_Japanese-PUD)（CC BY-SA 4.0）も使用しています（配布物には含まれません）
+- 評価には [UD_Japanese-PUD](https://github.com/UniversalDependencies/UD_Japanese-PUD)（CC BY-SA 3.0）も使用しています（配布物には含まれません）
