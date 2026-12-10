@@ -163,7 +163,7 @@ export function shuffle<T>(items: T[], rng: () => number = Math.random): void {
   }
 }
 
-class AveragedPerceptronTrainer {
+export class AveragedPerceptronTrainer {
   private readonly weights: Record<string, number> = Object.create(null)
   private readonly totals: Record<string, number> = Object.create(null)
   private readonly lastUpdate: Record<string, number> = Object.create(null)
@@ -215,7 +215,7 @@ class AveragedPerceptronTrainer {
   }
 }
 
-function pruneLowWeights(data: LinearModelData, threshold: number): LinearModelData {
+export function pruneLowWeights(data: LinearModelData, threshold: number): LinearModelData {
   const weights: Record<string, number> = {}
   for (const [f, w] of Object.entries(data.weights)) {
     if (Math.abs(w) >= threshold) weights[f] = w
@@ -224,7 +224,7 @@ function pruneLowWeights(data: LinearModelData, threshold: number): LinearModelD
 }
 
 /** 重みを指定桁数に丸め、丸めでゼロになった素性は削除する(モデルサイズ削減)。 */
-function roundWeights(data: LinearModelData, decimals: number): LinearModelData {
+export function roundWeights(data: LinearModelData, decimals: number): LinearModelData {
   const factor = 10 ** decimals
   const weights: Record<string, number> = {}
   for (const [f, w] of Object.entries(data.weights)) {

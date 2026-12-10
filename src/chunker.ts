@@ -143,7 +143,7 @@ function isVerbalFormalNoun(tokens: readonly KuromojiToken[], i: number): boolea
   return token.surface_form === '際' && next.surface_form === 'に'
 }
 
-function startsBunsetsu(
+export function startsBunsetsu(
   tokens: readonly KuromojiToken[],
   i: number,
   rules: ChunkRules,

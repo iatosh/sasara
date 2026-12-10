@@ -4,11 +4,20 @@ export interface Calibration {
   b: number
 }
 
-export interface LinearModelData {
+/** 線形分類器の重み。 */
+export interface LinearWeights {
   bias: number
   weights: Record<string, number>
+}
+
+export interface LinearModelData extends LinearWeights {
   /** dev set で較正済みのPlatt係数。未較正のmodel.jsonでは省略される。 */
   calibration?: Calibration
+  /**
+   * 文節境界の分類器（src/chunker-model.ts）の重み。あれば loadParser() はこれで文節に分け、
+   * 無ければルールベースの chunk() を使う。
+   */
+  chunker?: LinearWeights
 }
 
 /** 平均化パーセプトロンで学習した重みを線形和で評価するモデル。 */

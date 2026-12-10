@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chunk } from '../src/chunker.js'
+import { chunkWithModel } from '../src/chunker-model.js'
 import { loadParser, parseWithModel } from '../src/inference.js'
 import { LinearModel } from '../src/model.js'
 import { parseRuleBased } from '../src/parser.js'
@@ -109,6 +110,14 @@ export function countEndToEnd(
   return { correct, predicted: predictedCount, gold: goldHeadKey.size }
 }
 
+/** loadParser() が使うのと同じチャンカー。 */
+export function modelChunker(model: LinearModel): Chunker {
+  const weights = model.data.chunker
+  if (weights === undefined) return chunk
+  const chunkerModel = new LinearModel(weights)
+  return (tokens) => chunkWithModel(tokens, chunkerModel)
+}
+
 async function scoreEndToEnd(
   golds: readonly GoldSentence[],
   model: LinearModel,
@@ -174,7 +183,10 @@ export interface EvaluateReport {
 export type Chunker = (tokens: readonly KuromojiToken[]) => Bunsetsu[]
 
 export interface EvaluateOptions {
-  /** 文節境界と end-to-end の採点に使うチャンカー。既定は chunk()。チャンカーの比較実験用。 */
+  /**
+   * 文節境界と end-to-end の採点に使うチャンカー。既定は loadParser() と同じ: モデルに境界分類器が
+   * あればそれ、無ければ chunk()。チャンカーの比較実験用。
+   */
   chunker?: Chunker
   /** 速度計測の反復回数。0 なら計測しない（既定）。1回だと揺れるので 10 程度を推奨。 */
   speedRuns?: number
@@ -251,7 +263,7 @@ export async function evaluate(
   options: EvaluateOptions = {},
 ): Promise<EvaluateReport> {
   const model = await LinearModel.load(modelPath)
-  const chunker = options.chunker ?? chunk
+  const chunker = options.chunker ?? modelChunker(model)
   const source = await readFile(conlluPath, 'utf-8')
   const golds = parseConlluGold(source)
   const { sentences: aligned } = await alignAll(golds)
