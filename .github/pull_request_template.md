@@ -9,5 +9,8 @@ Closes #
 - [ ] Only what the issue asks for; anything else went into a new issue
 - [ ] Design changes are recorded in docs/
 
+## Benchmark
+<!-- Only for a change to the chunker, features, decoder, training, or model: paste the output of `npm run bench -- --compare bench/baseline.json`. Delete otherwise. -->
+
 ## Deviations (optional)
 <!-- Differences from the issue: scope added or dropped, decisions made while implementing. Delete if none. -->
