@@ -18,6 +18,24 @@ Sentences whose tokenization is inconsistent with kuromoji are excluded from eva
 > [!IMPORTANT]
 > UAS is measured against gold bunsetsu segmentation, i.e. it is the accuracy of the attachment parser alone. Boundary F1 is a separate metric for the chunker. End-to-end accuracy (automatic chunking followed by parsing) is lower than either number, since it compounds both error sources.
 
+## Speed
+
+| Stage | Throughput | Per sentence |
+|---|---|---|
+| `parse()` end-to-end (tokenize + chunk + decode) | **9,951 ± 562 sent/s** (224,595 tok/s) | 0.101 ms |
+| Attachment decoding only (`decodeShiftReduce`) | 45,750 ± 2,911 sent/s (1,032,128 tok/s) | 0.022 ms |
+
+Decoding accounts for roughly a fifth of end-to-end time; the rest is kuromoji's morphological analysis. Making the model heavier is therefore comparatively cheap in wall-clock terms.
+
+Measurement conventions:
+
+- One run is a single pass over the whole GSD test set (507 sentences / 11,479 tokens). Reported figures are the mean over 10 runs, with the sample standard deviation of the per-run throughput.
+- One warm-up pass precedes the measured runs, so JIT warm-up and the one-time kuromoji dictionary load are excluded. In production the dictionary load usually dominates a short-lived process.
+- kuromojin's LRU tokenization cache is disabled during the benchmark (`tokenize(text, { noCacheTokenize: true })`). Leaving it on lets every run after the first skip morphological analysis entirely, inflating end-to-end throughput roughly threefold.
+- Environment: Apple M5 Pro, Node.js 26.
+
+Reproduce with `npx tsx train/evaluate.ts`. Set `SPEED_RUNS` to change the repetition count (`SPEED_RUNS=0` skips the benchmark).
+
 ## How trustworthy is `probability`?
 
 `probability` comes from fitting Platt scaling (a sigmoid) to pairs of `|score|` and decision correctness. The discriminative power of `|score|` itself is AUROC 0.81 (dev set, non-forced decisions) — strong enough for practical thresholding.
