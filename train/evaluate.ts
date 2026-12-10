@@ -3,12 +3,12 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chunk } from '../src/chunker.js'
-import { loadParser } from '../src/inference.js'
+import { loadParser, parseWithModel } from '../src/inference.js'
 import { LinearModel } from '../src/model.js'
 import { parseRuleBased } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
 import { alignAll } from './align.js'
-import { parseConlluGold } from './gold.js'
+import { type GoldSentence, parseConlluGold } from './gold.js'
 import { alignedToBunsetsu, computeUAS, decodeShiftReduce } from './train.js'
 
 interface BoundaryCounts {
@@ -50,6 +50,84 @@ function f1FromCounts(counts: BoundaryCounts): { precision: number; recall: numb
   return { precision, recall, f1 }
 }
 
+/** 文字オフセットの範囲 [start, end) と係り先の index で表した文節。 */
+export interface SpanBunsetsu {
+  start: number
+  end: number
+  head: number | null
+}
+
+export interface EndToEndCounts {
+  /** 係り元・係り先の範囲がともに正解の文節と一致し、正解でもその係り先に係る依存の数。 */
+  correct: number
+  /** 予測した root 以外の文節の数。 */
+  predicted: number
+  /** 正解の root 以外の文節の数。 */
+  gold: number
+}
+
+/** チャンク済みの文節を、元テキスト上の文字範囲に変換する（train/align.ts の tokenBounds と同じ規約）。 */
+export function bunsetsuSpans(bunsetsu: readonly Bunsetsu[]): SpanBunsetsu[] {
+  return bunsetsu.map((b) => {
+    const first = b.tokens[0]
+    const last = b.tokens[b.tokens.length - 1]
+    if (first === undefined || last === undefined) {
+      throw new Error(`bunsetsu ${b.index} has no tokens`)
+    }
+    return {
+      start: first.word_position - 1,
+      end: last.word_position - 1 + last.surface_form.length,
+      head: b.head,
+    }
+  })
+}
+
+/**
+ * 自動チャンク＋解析の結果を、文字範囲で正解と突き合わせる。トークン整列が要らないので、
+ * alignAll が捨てる文もそのまま採点できる。
+ */
+export function countEndToEnd(
+  predicted: readonly SpanBunsetsu[],
+  gold: readonly SpanBunsetsu[],
+): EndToEndCounts {
+  const key = (b: SpanBunsetsu): string => `${b.start}:${b.end}`
+  const goldHeadKey = new Map<string, string>()
+  for (const g of gold) {
+    const head = g.head === null ? undefined : gold[g.head]
+    if (head !== undefined) goldHeadKey.set(key(g), key(head))
+  }
+
+  let correct = 0
+  let predictedCount = 0
+  for (const p of predicted) {
+    const head = p.head === null ? undefined : predicted[p.head]
+    if (head === undefined) continue
+    predictedCount++
+    if (goldHeadKey.get(key(p)) === key(head)) correct++
+  }
+
+  return { correct, predicted: predictedCount, gold: goldHeadKey.size }
+}
+
+async function scoreEndToEnd(
+  golds: readonly GoldSentence[],
+  model: LinearModel,
+): Promise<EndToEndReport> {
+  const total: EndToEndCounts = { correct: 0, predicted: 0, gold: 0 }
+  for (const gold of golds) {
+    const tokens = await tokenize(gold.text)
+    const parsed = parseWithModel(chunk([...tokens]), model)
+    const counts = countEndToEnd(bunsetsuSpans(parsed), gold.bunsetsu)
+    total.correct += counts.correct
+    total.predicted += counts.predicted
+    total.gold += counts.gold
+  }
+  const precision = total.predicted === 0 ? 0 : total.correct / total.predicted
+  const recall = total.gold === 0 ? 0 : total.correct / total.gold
+  const f1 = precision + recall === 0 ? 0 : (2 * precision * recall) / (precision + recall)
+  return { sentences: golds.length, precision, recall, f1 }
+}
+
 /** 1回の計測につき全文を1周する。runs 周ぶんの秒数から平均と標準偏差を出す。 */
 export interface SpeedStat {
   runs: number
@@ -67,7 +145,18 @@ export interface SpeedReport {
   endToEnd: SpeedStat
 }
 
+/** 自動チャンク→解析の精度。整列で捨てられる文も含む全文で測る。 */
+export interface EndToEndReport {
+  sentences: number
+  /** 正しい依存 / 予測した root 以外の文節。 */
+  precision: number
+  /** 正しい依存 / 正解の root 以外の文節。 */
+  recall: number
+  f1: number
+}
+
 export interface EvaluateReport {
+  /** トークン整列に成功した文の数。UAS と文節境界はこの部分集合で測る。 */
   sentences: number
   tokens: number
   modelUAS: number
@@ -75,6 +164,7 @@ export interface EvaluateReport {
   boundaryF1: number
   boundaryPrecision: number
   boundaryRecall: number
+  endToEnd: EndToEndReport
   /** speedRuns > 0 のときのみ計測する（既定では計測しない）。 */
   speed?: SpeedReport
 }
@@ -188,6 +278,8 @@ export async function evaluate(
   const baselineUAS = computeUAS(baselinePredicted, goldHeads)
   const { precision, recall, f1 } = f1FromCounts(boundaryCounts)
 
+  const endToEnd = await scoreEndToEnd(golds, model)
+
   const speedRuns = options.speedRuns ?? 0
   const speed =
     speedRuns > 0 ? await measureSpeed(aligned, modelPath, speedRuns, totalTokens) : undefined
@@ -200,6 +292,7 @@ export async function evaluate(
     boundaryF1: f1,
     boundaryPrecision: precision,
     boundaryRecall: recall,
+    endToEnd,
     ...(speed ? { speed } : {}),
   }
 }
@@ -229,6 +322,10 @@ async function main(): Promise<void> {
   console.log(
     `bunsetsu boundary F1: ${(report.boundaryF1 * 100).toFixed(2)}% ` +
       `(P=${(report.boundaryPrecision * 100).toFixed(2)}% R=${(report.boundaryRecall * 100).toFixed(2)}%)`,
+  )
+  console.log(
+    `end-to-end F1 (${report.endToEnd.sentences} sentences): ${(report.endToEnd.f1 * 100).toFixed(2)}% ` +
+      `(P=${(report.endToEnd.precision * 100).toFixed(2)}% R=${(report.endToEnd.recall * 100).toFixed(2)}%)`,
   )
   if (report.speed) {
     console.log(`speed (mean of ${report.speed.parseOnly.runs} runs):`)

@@ -45,3 +45,11 @@ npm test
 ```
 
 Training and evaluation scripts live in `train/` and run with `npx tsx train/<script>.ts`. Corpora are downloaded into `train/data/`, which git ignores.
+
+## Benchmark results
+
+A change to the chunker, features, decoder, training, or model is an experiment, and its numbers are recorded in one place:
+
+- Run `npm run bench -- --compare bench/baseline.json`. It prints the table described in [docs/evaluation.md](docs/evaluation.md#benchmark).
+- An adopted change pastes that table into the Benchmark section of its pull request, and updates `bench/baseline.json` in the same pull request.
+- A dropped experiment posts the table in its issue with a short paragraph on why, and the issue is closed as not planned. The code is not merged; the comment names the branch.

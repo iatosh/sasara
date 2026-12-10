@@ -1,0 +1,69 @@
+{
+  "datasets": [
+    {
+      "name": "GSD dev",
+      "file": "ja_gsd-ud-dev.conllu",
+      "sentences": 477,
+      "uas": 0.8343834383438344,
+      "boundary": {
+        "precision": 0.8556408070474567,
+        "recall": 0.9033903390339034,
+        "f1": 0.8788674839462931
+      },
+      "endToEnd": {
+        "sentences": 507,
+        "precision": 0.4403526970954357,
+        "recall": 0.46166394779771613,
+        "f1": 0.45075657021502524
+      }
+    },
+    {
+      "name": "GSD test",
+      "file": "ja_gsd-ud-test.conllu",
+      "sentences": 507,
+      "uas": 0.8330560177481975,
+      "boundary": {
+        "precision": 0.8471204188481676,
+        "recall": 0.8973932334997227,
+        "f1": 0.8715324535416106
+      },
+      "endToEnd": {
+        "sentences": 543,
+        "precision": 0.41776937618147447,
+        "recall": 0.4394730300770569,
+        "f1": 0.4283464566929134
+      }
+    },
+    {
+      "name": "PUD",
+      "file": "ja_pud-ud-test.conllu",
+      "sentences": 951,
+      "uas": 0.8140964995269631,
+      "boundary": {
+        "precision": 0.8630361235403252,
+        "recall": 0.9351939451277199,
+        "f1": 0.8976672909926783
+      },
+      "endToEnd": {
+        "sentences": 999,
+        "precision": 0.4289558108247956,
+        "recall": 0.4624567667075756,
+        "f1": 0.44507677440137444
+      }
+    }
+  ],
+  "model": {
+    "bytes": 560048,
+    "gzipBytes": 116428
+  },
+  "speed": {
+    "dataset": "GSD test",
+    "runs": 10,
+    "parseOnly": 54144.37134637481,
+    "endToEnd": 12729.506673895617
+  },
+  "environment": {
+    "node": "v26.0.0",
+    "cpu": "Apple M5 Pro"
+  }
+}
