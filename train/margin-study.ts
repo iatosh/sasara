@@ -1,13 +1,11 @@
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { LinearModel } from '../src/model.js'
 import { extractFeatures, PartialTree } from '../src/features.js'
 import { runShiftReduce } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
-import { alignAll } from './align.js'
-import { parseConlluGold } from './gold.js'
-import { alignedToBunsetsu } from './train.js'
+import { alignedToBunsetsu } from './align.js'
+import { loadGoldCorpus } from './corpus.js'
 import { auroc } from './metrics.js'
 
 interface Sample {
@@ -64,9 +62,7 @@ function decodeWithMargin(
 
 export async function collectSamples(conlluPath: string, modelPath: string): Promise<Sample[]> {
   const model = await LinearModel.load(modelPath)
-  const source = await readFile(conlluPath, 'utf-8')
-  const golds = parseConlluGold(source)
-  const { sentences: aligned } = await alignAll(golds)
+  const { sentences: aligned } = await loadGoldCorpus(conlluPath)
 
   const samples: Sample[] = []
   for (const sentence of aligned) {

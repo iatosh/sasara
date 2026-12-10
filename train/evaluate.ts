@@ -1,5 +1,4 @@
 import { tokenize } from 'kuromojin'
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chunk } from '../src/chunker.js'
@@ -7,9 +6,9 @@ import { loadParser, parseWithModel } from '../src/inference.js'
 import { LinearModel } from '../src/model.js'
 import { parseRuleBased } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
-import { alignAll } from './align.js'
-import { type GoldSentence, parseConlluGold } from './gold.js'
-import { alignedToBunsetsu, computeUAS, decodeShiftReduce } from './train.js'
+import { type AlignedSentence, alignedToBunsetsu } from './align.js'
+import { loadGoldCorpus } from './corpus.js'
+import { computeUAS, decodeShiftReduce } from './train.js'
 
 interface BoundaryCounts {
   tp: number
@@ -82,10 +81,7 @@ export function bunsetsuSpans(bunsetsu: readonly Bunsetsu[]): SpanBunsetsu[] {
   })
 }
 
-/**
- * 自動チャンク＋解析の結果を、文字範囲で正解と突き合わせる。トークン整列が要らないので、
- * alignAll が捨てる文もそのまま採点できる。
- */
+/** 自動チャンク＋解析の結果を、文字範囲で正解と突き合わせる。 */
 export function countEndToEnd(
   predicted: readonly SpanBunsetsu[],
   gold: readonly SpanBunsetsu[],
@@ -110,14 +106,17 @@ export function countEndToEnd(
 }
 
 async function scoreEndToEnd(
-  golds: readonly GoldSentence[],
+  golds: readonly AlignedSentence[],
   model: LinearModel,
 ): Promise<EndToEndReport> {
   const total: EndToEndCounts = { correct: 0, predicted: 0, gold: 0 }
   for (const gold of golds) {
     const tokens = await tokenize(gold.text)
     const parsed = parseWithModel(chunk([...tokens]), model)
-    const counts = countEndToEnd(bunsetsuSpans(parsed), gold.bunsetsu)
+    const counts = countEndToEnd(
+      bunsetsuSpans(parsed),
+      bunsetsuSpans(alignedToBunsetsu(gold, 'gold')),
+    )
     total.correct += counts.correct
     total.predicted += counts.predicted
     total.gold += counts.gold
@@ -145,7 +144,7 @@ export interface SpeedReport {
   endToEnd: SpeedStat
 }
 
-/** 自動チャンク→解析の精度。整列で捨てられる文も含む全文で測る。 */
+/** 自動チャンク→解析の精度。UAS・文節境界と同じ変換済みの正解（corpus.ts）で測る。 */
 export interface EndToEndReport {
   sentences: number
   /** 正しい依存 / 予測した root 以外の文節。 */
@@ -156,8 +155,10 @@ export interface EndToEndReport {
 }
 
 export interface EvaluateReport {
-  /** トークン整列に成功した文の数。UAS と文節境界はこの部分集合で測る。 */
+  /** 評価に使った文の数（変換後に validateParse を通る文。corpus.ts）。 */
   sentences: number
+  /** ファイル中の文の数。 */
+  totalSentences: number
   tokens: number
   modelUAS: number
   baselineUAS: number
@@ -196,7 +197,7 @@ function summarizeSpeed(
 }
 
 async function measureSpeed(
-  aligned: Awaited<ReturnType<typeof alignAll>>['sentences'],
+  aligned: readonly AlignedSentence[],
   modelPath: string,
   runs: number,
   totalTokens: number,
@@ -245,9 +246,7 @@ export async function evaluate(
   options: EvaluateOptions = {},
 ): Promise<EvaluateReport> {
   const model = await LinearModel.load(modelPath)
-  const source = await readFile(conlluPath, 'utf-8')
-  const golds = parseConlluGold(source)
-  const { sentences: aligned } = await alignAll(golds)
+  const { sentences: aligned, stats } = await loadGoldCorpus(conlluPath)
 
   const goldBunsetsuList: Bunsetsu[][] = []
   const modelPredicted: Array<Array<number | null>> = []
@@ -278,7 +277,7 @@ export async function evaluate(
   const baselineUAS = computeUAS(baselinePredicted, goldHeads)
   const { precision, recall, f1 } = f1FromCounts(boundaryCounts)
 
-  const endToEnd = await scoreEndToEnd(golds, model)
+  const endToEnd = await scoreEndToEnd(aligned, model)
 
   const speedRuns = options.speedRuns ?? 0
   const speed =
@@ -286,6 +285,7 @@ export async function evaluate(
 
   return {
     sentences: aligned.length,
+    totalSentences: stats.total,
     tokens: totalTokens,
     modelUAS,
     baselineUAS,
@@ -315,7 +315,9 @@ async function main(): Promise<void> {
 
   const report = await evaluate(conlluPath, modelPath, { speedRuns })
 
-  console.log(`sentences: ${report.sentences}  tokens: ${report.tokens}`)
+  console.log(
+    `sentences: ${report.sentences} of ${report.totalSentences}  tokens: ${report.tokens}`,
+  )
   console.log(`model UAS:    ${(report.modelUAS * 100).toFixed(2)}%`)
   console.log(`baseline UAS: ${(report.baselineUAS * 100).toFixed(2)}%`)
   console.log(`delta:        ${((report.modelUAS - report.baselineUAS) * 100).toFixed(2)}pt`)

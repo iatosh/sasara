@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { deriveOracleExamples, mulberry32, shuffle } from '../train/train.js'
+import {
+  choosePruneThreshold,
+  deriveOracleExamples,
+  mulberry32,
+  shuffle,
+} from '../train/train.js'
 import type { Bunsetsu, KuromojiToken } from '../src/types.js'
 
 function fakeGold(heads: Array<number | null>): Bunsetsu[] {
@@ -54,5 +59,30 @@ describe('shuffle with a seeded rng', () => {
     shuffle(a, mulberry32(1))
     shuffle(b, mulberry32(2))
     expect(a).not.toEqual(b)
+  })
+})
+
+describe('choosePruneThreshold', () => {
+  const candidates = [
+    { threshold: 0, uas: 0.844, bytes: 1_200_000 },
+    { threshold: 0.5, uas: 0.8424, bytes: 1_080_000 },
+    { threshold: 1, uas: 0.8418, bytes: 830_000 },
+    { threshold: 2, uas: 0.8402, bytes: 560_000 },
+  ]
+
+  it('takes the largest threshold whose dev UAS stays within the tolerance', () => {
+    expect(choosePruneThreshold(candidates, 0.844)).toEqual(candidates[1])
+  })
+
+  it('prunes further, by as little as needed, when that model is over the size budget', () => {
+    expect(choosePruneThreshold(candidates, 0.844, 1_000_000)).toEqual(candidates[2])
+  })
+
+  it('does not prune further when the model within the tolerance already fits the budget', () => {
+    expect(choosePruneThreshold(candidates, 0.844, 1_100_000)).toEqual(candidates[1])
+  })
+
+  it('throws when no candidate fits the budget', () => {
+    expect(() => choosePruneThreshold(candidates, 0.844, 1000)).toThrow(/budget/)
   })
 })

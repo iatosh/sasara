@@ -1,8 +1,16 @@
+/**
+ * 係り受けの種類（京大コーパス・CaboCha の記法）。D は通常の係り受け、P は並列で、
+ * 並列句の中の「次の並列要素へ係る」弧に付く。パーサーは予測しない。
+ */
+export type DependencyType = 'D' | 'P'
+
 /** 正解文節構造: 文字オフセットによる境界と、文節単位の係り先。 */
 export interface GoldBunsetsu {
   start: number
   end: number
   head: number | null
+  /** head への弧の種類。根（head が null）は D。 */
+  type: DependencyType
 }
 
 export interface GoldSentence {
@@ -14,6 +22,7 @@ interface ConlluToken {
   id: number
   form: string
   head: number
+  deprel: string
   bunsetuBI: 'B' | 'I'
 }
 
@@ -43,8 +52,14 @@ function parseTokens(lines: string[], sentText: string): ConlluToken[] {
 
     const form = fields[1]
     const headField = fields[6]
+    const deprel = fields[7]
     const misc = fields[9]
-    if (form === undefined || headField === undefined || misc === undefined) {
+    if (
+      form === undefined ||
+      headField === undefined ||
+      deprel === undefined ||
+      misc === undefined
+    ) {
       throw new Error(`malformed CoNLL-U token line: ${line}`)
     }
 
@@ -56,7 +71,7 @@ function parseTokens(lines: string[], sentText: string): ConlluToken[] {
       )
     }
 
-    tokens.push({ id: Number(idField), form, head: Number(headField), bunsetuBI })
+    tokens.push({ id: Number(idField), form, head: Number(headField), deprel, bunsetuBI })
   }
   return tokens
 }
@@ -79,7 +94,49 @@ function locateTokens(
   })
 }
 
-/** BunsetuBILabelの B/I でトークンを文節にグルーピングし、UD係り受け弧から文節間の係り先を導出する。 */
+/**
+ * UD の並列（後ろの並列要素が先頭の並列要素へ左向きに `conj` で係る）を、京大コーパス・
+ * CaboCha と同じ右向きの形に書き換える: 各並列要素は次の並列要素へ P で係り、最後の要素が
+ * 先頭要素の元の係り先（と種類）を引き継ぐ。heads をその場で書き換え、弧の種類を返す。
+ *
+ * 先頭要素の位置順に処理するので、並列要素がさらに並列を持つ入れ子では、外側の連鎖で
+ * 付け替えた係り先を内側の最後の要素が引き継ぐ。
+ */
+function rewriteCoordination(
+  heads: Array<number | null>,
+  deprels: readonly string[],
+): DependencyType[] {
+  const types: DependencyType[] = heads.map(() => 'D')
+
+  const laterConjuncts = new Map<number, number[]>()
+  heads.forEach((head, index) => {
+    if (deprels[index] !== 'conj' || head === null || head >= index) return
+    const group = laterConjuncts.get(head)
+    if (group === undefined) laterConjuncts.set(head, [index])
+    else group.push(index)
+  })
+
+  const firsts = [...laterConjuncts.keys()].sort((a, b) => a - b)
+  for (const first of firsts) {
+    const chain = [first, ...(laterConjuncts.get(first) ?? [])]
+    const outsideHead = heads[first] ?? null
+    const outsideType = types[first] ?? 'D'
+    for (let k = 0; k < chain.length - 1; k++) {
+      heads[chain[k]!] = chain[k + 1]!
+      types[chain[k]!] = 'P'
+    }
+    const last = chain[chain.length - 1]!
+    heads[last] = outsideHead
+    types[last] = outsideType
+  }
+
+  return types
+}
+
+/**
+ * BunsetuBILabelの B/I でトークンを文節にグルーピングし、UD係り受け弧から文節間の係り先を導出する。
+ * 並列は rewriteCoordination で右向きの形に直す。
+ */
 function deriveBunsetsu(
   located: Array<ConlluToken & { start: number; end: number }>,
 ): GoldBunsetsu[] {
@@ -97,7 +154,10 @@ function deriveBunsetsu(
     for (const token of group) bunsetsuOf.set(token.id, index)
   })
 
-  return groups.map((group, index) => {
+  const spans: Array<{ start: number; end: number }> = []
+  const heads: Array<number | null> = []
+  const deprels: string[] = []
+  groups.forEach((group, index) => {
     const ids = new Set(group.map((t) => t.id))
     const exits = group.filter((t) => !ids.has(t.head))
     if (exits.length !== 1) {
@@ -107,15 +167,26 @@ function deriveBunsetsu(
       )
     }
     const exitToken = exits[0]
-    const start = Math.min(...group.map((t) => t.start))
-    const end = Math.max(...group.map((t) => t.end))
-    const head =
-      exitToken?.head === 0 ? null : (bunsetsuOf.get(exitToken?.head ?? -1) ?? null)
-    return { start, end, head }
+    spans.push({
+      start: Math.min(...group.map((t) => t.start)),
+      end: Math.max(...group.map((t) => t.end)),
+    })
+    heads.push(exitToken?.head === 0 ? null : (bunsetsuOf.get(exitToken?.head ?? -1) ?? null))
+    deprels.push(exitToken?.deprel ?? '')
   })
+
+  const types = rewriteCoordination(heads, deprels)
+  return spans.map((span, index) => ({
+    ...span,
+    head: heads[index] ?? null,
+    type: types[index] ?? 'D',
+  }))
 }
 
-/** CoNLL-U ソース全体を、BunsetuBILabel と UD 係り受け弧から導出した正解文節構造の配列にパースする。 */
+/**
+ * CoNLL-U ソース全体を、BunsetuBILabel と UD 係り受け弧から導出した正解文節構造の配列にパースする。
+ * 並列は右向きの形に書き換え済み（rewriteCoordination）。
+ */
 export function parseConlluGold(source: string): GoldSentence[] {
   const sentences: GoldSentence[] = []
   const blocks = source.split(/\r?\n\r?\n/).map((b) => b.trim())
