@@ -37,19 +37,19 @@ The number is far below UAS because one dependency needs two exactly matching sp
 
 | Stage | Throughput | Per sentence |
 |---|---|---|
-| `parse()` end-to-end (tokenize + chunk + decode) | **9,951 ± 562 sent/s** (224,595 tok/s) | 0.101 ms |
-| Attachment decoding only (`decodeShiftReduce`) | 45,750 ± 2,911 sent/s (1,032,128 tok/s) | 0.022 ms |
+| `parse()` end-to-end (tokenize + chunk + decode) | **13,317 ± 484 sent/s** (300,472 tok/s) | 0.076 ms |
+| Attachment decoding only (`decodeShiftReduce`) | 54,795 ± 1,733 sent/s (1,237,085 tok/s) | 0.018 ms |
 
-Decoding accounts for roughly a fifth of end-to-end time; the rest is kuromoji's morphological analysis. Making the model heavier is therefore comparatively cheap in wall-clock terms.
+Decoding accounts for roughly a quarter of end-to-end time; the rest is kuromoji's morphological analysis. Making the model heavier is therefore comparatively cheap in wall-clock terms.
 
 Measurement conventions:
 
-- One run is a single pass over the whole GSD test set (507 sentences / 11,479 tokens). Reported figures are the mean over 10 runs, with the sample standard deviation of the per-run throughput.
+- One run is a single pass over the whole GSD test set (507 sentences / 11,479 tokens). One invocation of `train/evaluate.ts` does 10 runs and prints their mean. Reported figures are the mean over 5 invocations, with the sample standard deviation of the 5 invocation means; between invocations on one machine the mean moves by several percent, and sometimes by more than 10%.
 - One warm-up pass precedes the measured runs, so JIT warm-up and the one-time kuromoji dictionary load are excluded. In production the dictionary load usually dominates a short-lived process.
 - kuromojin's LRU tokenization cache is disabled during the benchmark (`tokenize(text, { noCacheTokenize: true })`). Leaving it on lets every run after the first skip morphological analysis entirely, inflating end-to-end throughput roughly threefold.
 - Environment: Apple M5 Pro, Node.js 26.
 
-Reproduce with `npx tsx train/evaluate.ts`. Set `SPEED_RUNS` to change the repetition count (`SPEED_RUNS=0` skips the benchmark).
+Reproduce with `npx tsx train/evaluate.ts`, which prints one invocation: the mean of its 10 runs and the sample standard deviation of the per-run throughput. Set `SPEED_RUNS` to change the repetition count (`SPEED_RUNS=0` skips the benchmark).
 
 ## Benchmark
 
@@ -65,7 +65,7 @@ npm run bench -- --model path/to/model.json      # another model (default: model
 - One row each for GSD dev, GSD test, and PUD: the sentence counts (aligned / all), UAS, boundary precision, recall, and F1, and end-to-end precision, recall, and F1.
 - Below it, the model size raw and gzipped, and sentences per second for attachment decoding alone and end to end (the mean of 10 runs on GSD test, measured as in [Speed](#speed)), with the CPU and the Node.js version.
 - `bench/baseline.json` is the `--json` output for the `model/model.json` on `main`. With `--compare`, differences are in points for accuracy, bytes for size, and percent for speed.
-- Accuracy and size are deterministic. Speed is not: it moves by 10% or more between runs on one machine, and its difference is left out when the baseline was measured on a different CPU.
+- Accuracy and size are deterministic. Speed is not: it can move by more than 10% between invocations on one machine, and its difference is left out when the baseline was measured on a different CPU.
 
 Where the table is attached is in [CONTRIBUTING.md](../CONTRIBUTING.md#benchmark-results).
 
