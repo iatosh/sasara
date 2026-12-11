@@ -8,8 +8,6 @@ import type { Bunsetsu } from '../src/types.js'
 import { alignedToBunsetsu } from './align.js'
 import { formatGoldCorpusStats, type GoldCorpusStats, loadGoldCorpus } from './corpus.js'
 
-export { alignedToBunsetsu }
-
 export interface OracleExample {
   depIndex: number
   headIndex: number

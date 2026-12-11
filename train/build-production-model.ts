@@ -35,16 +35,6 @@ async function main(): Promise<void> {
 
   const trainPath = path.join(dataDir, 'ja_gsd-ud-train.conllu')
 
-  console.log('gold conversion (coordination rewritten, misaligned bunsetsu merged):')
-  for (const [name, file] of [
-    ['GSD train', trainPath],
-    ['GSD dev', devPath],
-    ['GSD test', testPath],
-    ['PUD', pudPath],
-  ] as const) {
-    console.log(`  ${formatGoldCorpusStats(name, (await loadGoldCorpus(file)).stats)}`)
-  }
-
   const trainGold = await loadAlignedGold(trainPath)
   const surfaceFilter = buildFrequencyFilter(trainGold, SURFACE_THRESHOLD_K)
 
@@ -55,6 +45,19 @@ async function main(): Promise<void> {
     seed: SEED,
     maxModelBytes: MAX_MODEL_BYTES,
   })
+
+  // train() already converted GSD train and dev; only test and PUD are loaded here.
+  console.log('gold conversion (coordination rewritten, misaligned bunsetsu merged):')
+  if (trainReport.trainGoldStats) {
+    console.log(`  ${formatGoldCorpusStats('GSD train', trainReport.trainGoldStats)}`)
+  }
+  console.log(`  ${formatGoldCorpusStats('GSD dev', trainReport.devGoldStats)}`)
+  for (const [name, file] of [
+    ['GSD test', testPath],
+    ['PUD', pudPath],
+  ] as const) {
+    console.log(`  ${formatGoldCorpusStats(name, (await loadGoldCorpus(file)).stats)}`)
+  }
 
   const model = await LinearModel.load(modelOutPath)
   const devSamples = await collectArcSamples(devPath, model)
