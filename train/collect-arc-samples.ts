@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { parseWithModel, type Confidence } from '../src/inference.js'
-import type { LinearModel } from '../src/model.js'
+import type { ScoringModel } from '../src/model.js'
 import type { Bunsetsu } from '../src/types.js'
 import { alignAll } from './align.js'
 import { parseConlluGold } from './gold.js'
@@ -19,7 +19,7 @@ export interface ArcSample {
  * Used both to report calibration quality and, in the production retrain, to fit the
  * shipped model's Platt coefficients.
  */
-export async function collectArcSamples(conlluPath: string, model: LinearModel): Promise<ArcSample[]> {
+export async function collectArcSamples(conlluPath: string, model: ScoringModel): Promise<ArcSample[]> {
   const source = await readFile(conlluPath, 'utf-8')
   const golds = parseConlluGold(source)
   const { sentences: aligned } = await alignAll(golds)

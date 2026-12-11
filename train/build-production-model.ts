@@ -1,8 +1,8 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { LinearModelData } from '../src/model.js'
-import { LinearModel } from '../src/model.js'
+import type { FeatureOptions } from '../src/features.js'
+import { loadModelFile, type ModelInput } from '../src/model.js'
 import { fitPlatt } from './calibration.js'
 import { collectArcSamples } from './collect-arc-samples.js'
 import { evaluate } from './evaluate.js'
@@ -18,6 +18,12 @@ import { loadAlignedGold, train } from './train.js'
  */
 const SEED = 1
 const SURFACE_THRESHOLD_K = 3
+/**
+ * Adopted in issue #4: the next-candidate features and every pair of first-order features,
+ * stored in a hashed table of 2^18 Int8 weights (the pairs do not fit in 1 MB otherwise).
+ */
+const FEATURES: FeatureOptions = { nextCandidate: true, allPairs: true }
+const HASH_BITS = 18
 
 async function main(): Promise<void> {
   const root = path.dirname(fileURLToPath(import.meta.url))
@@ -31,9 +37,15 @@ async function main(): Promise<void> {
   const surfaceFilter = buildFrequencyFilter(trainGold, SURFACE_THRESHOLD_K)
 
   console.log(`training: k=${SURFACE_THRESHOLD_K} surface threshold, seed=${SEED}`)
-  const trainReport = await train(dataDir, modelOutPath, { epochs: 20, surfaceFilter, seed: SEED })
+  const trainReport = await train(dataDir, modelOutPath, {
+    epochs: 20,
+    surfaceFilter,
+    seed: SEED,
+    features: FEATURES,
+    hashBits: HASH_BITS,
+  })
 
-  const model = await LinearModel.load(modelOutPath)
+  const model = await loadModelFile(modelOutPath)
   const devSamples = await collectArcSamples(devPath, model)
   const calibration = fitPlatt(
     devSamples.map((s) => s.absScore),
@@ -41,7 +53,7 @@ async function main(): Promise<void> {
   )
 
   const raw = await readFile(modelOutPath, 'utf-8')
-  const data = JSON.parse(raw) as LinearModelData
+  const data = JSON.parse(raw) as Exclude<ModelInput, Uint8Array>
   data.calibration = calibration
   await writeFile(modelOutPath, JSON.stringify(data), 'utf-8')
 

@@ -2,11 +2,11 @@
 
 **English** | [日本語](./README.ja.md)
 
-A Japanese **bunsetsu-level dependency parser** for npm. Inference runs on a lightweight linear model (~550KB) with no neural network, so the package stays dependency-light and works in both Node.js and the browser.
+A Japanese **bunsetsu-level dependency parser** for npm. Inference runs on a lightweight linear model (~350KB) with no neural network, so the package stays dependency-light and works in both Node.js and the browser.
 
 ## Features
 
-- **Small and fast** — the trained model is ~550KB, and a sentence takes ~0.08 ms end-to-end (the parser itself is 0.02 ms; morphological analysis dominates)
+- **Small and fast** — the trained model is ~350KB, and a sentence takes ~0.08 ms end-to-end (the parser itself is 0.03 ms; morphological analysis dominates)
 - **Calibrated confidence scores** — each attachment decision can return a probability of being correct
 - **Browser-ready** — dictionary and model paths are injectable, so it bundles cleanly
 - **Written in TypeScript** — type definitions included
@@ -121,19 +121,19 @@ See `sasara --help` for the full option list (`--model`, `--dic`, `--chunk`).
 
 | Dataset | UAS (head accuracy, root excluded) | Bunsetsu boundary F1 |
 |---|---|---|
-| GSD test | **83.31%** | 87.15% |
-| PUD (out-of-domain) | **81.41%** | 89.77% |
+| GSD test | **85.16%** | 87.15% |
+| PUD (out-of-domain) | **84.08%** | 89.77% |
 
-UAS is measured on gold bunsetsu boundaries. End to end (automatic chunking followed by parsing, scored by exact character span), dependency F1 is 42.83% on GSD test and 44.51% on PUD; see [docs/evaluation.md](./docs/evaluation.md#end-to-end-accuracy).
+UAS is measured on gold bunsetsu boundaries. End to end (automatic chunking followed by parsing, scored by exact character span), dependency F1 is 43.71% on GSD test and 45.64% on PUD; see [docs/evaluation.md](./docs/evaluation.md#end-to-end-accuracy).
 
 ## Speed
 
 | Stage | Throughput | Per sentence |
 |---|---|---|
-| `parse()` end-to-end (incl. morphological analysis) | **13,317 ± 484 sent/s** | 0.076 ms |
-| Attachment decoding only | 54,795 ± 1,733 sent/s | 0.018 ms |
+| `parse()` end-to-end (incl. morphological analysis) | **13,259 ± 586 sent/s** | 0.076 ms |
+| Attachment decoding only | 34,182 ± 655 sent/s | 0.029 ms |
 
-Morphological analysis accounts for roughly three quarters of end-to-end time, so kuromoji — not the parser — is the bottleneck. Measured on the GSD test set (507 sentences / 11,479 tokens) as the mean of 5 invocations of 10 full passes each on an Apple M5 Pro with Node.js 26; reproduce with `npx tsx train/evaluate.ts`.
+Morphological analysis accounts for roughly 60% of end-to-end time. Measured on the GSD test set (507 sentences / 11,479 tokens) as the mean of 10 full passes in one invocation on an Apple M5 Pro with Node.js 26; reproduce with `npx tsx train/evaluate.ts`.
 
 Full evaluation conventions, confidence calibration details, and the algorithm description live in [docs/evaluation.md](./docs/evaluation.md) and [docs/algorithm.md](./docs/algorithm.md).
 

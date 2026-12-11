@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chunk } from '../src/chunker.js'
 import { loadParser, parseWithModel } from '../src/inference.js'
-import { LinearModel } from '../src/model.js'
+import { loadModelFile, type ScoringModel } from '../src/model.js'
 import { parseRuleBased } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
 import { alignAll } from './align.js'
@@ -111,7 +111,7 @@ export function countEndToEnd(
 
 async function scoreEndToEnd(
   golds: readonly GoldSentence[],
-  model: LinearModel,
+  model: ScoringModel,
 ): Promise<EndToEndReport> {
   const total: EndToEndCounts = { correct: 0, predicted: 0, gold: 0 }
   for (const gold of golds) {
@@ -203,7 +203,7 @@ async function measureSpeed(
 ): Promise<SpeedReport> {
   const blanks = aligned.map((s) => alignedToBunsetsu(s, 'none'))
   const texts = aligned.map((s) => s.tokens.map((t) => t.surface_form).join(''))
-  const model = await LinearModel.load(modelPath)
+  const model = await loadModelFile(modelPath)
   const parser = await loadParser({ modelPath })
 
   // parser.parse() 相当を、kuromojin の LRU キャッシュを切って回す。キャッシュを効かせると
@@ -244,7 +244,7 @@ export async function evaluate(
   modelPath: string,
   options: EvaluateOptions = {},
 ): Promise<EvaluateReport> {
-  const model = await LinearModel.load(modelPath)
+  const model = await loadModelFile(modelPath)
   const source = await readFile(conlluPath, 'utf-8')
   const golds = parseConlluGold(source)
   const { sentences: aligned } = await alignAll(golds)

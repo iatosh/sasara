@@ -1,8 +1,8 @@
 import { tokenize } from 'kuromojin'
 import { chunk } from './chunker.js'
-import { extractFeatures, PartialTree } from './features.js'
-import { runShiftReduce } from './parser.js'
-import { LinearModel, type LinearModelData } from './model.js'
+import { extractFeatureParts, PartialTree, type SurfaceFilter } from './features.js'
+import { decodeRanking, runShiftReduce } from './parser.js'
+import { createModel, loadModelFile, type ModelInput, type ScoringModel } from './model.js'
 import type { Bunsetsu, KuromojiToken } from './types.js'
 
 /**
@@ -28,17 +28,47 @@ export interface Confidence {
   forced: boolean
 }
 
+/**
+ * モデルが学習時に使ったデコーダと素性グループで係り先を決める。学習中の dev 評価・
+ * 評価スクリプト・parse() のすべてがこの関数(または confidence 付きの下の関数)を通る。
+ */
+export function decodeHeads(
+  bunsetsu: readonly Bunsetsu[],
+  model: ScoringModel,
+  surfaceFilter?: SurfaceFilter,
+): Array<number | null> {
+  const partialTree = new PartialTree()
+  const score = (dep: number, head: number): number =>
+    model.score(extractFeatureParts(bunsetsu, dep, head, partialTree, surfaceFilter, model.features))
+  const record = (dep: number, head: number): void => partialTree.record(bunsetsu, dep, head)
+  if (model.decoder === 'ranking') return decodeRanking(bunsetsu.length, score, record)
+  return runShiftReduce(bunsetsu.length, (dep, head) => score(dep, head) > 0, record)
+}
+
 function decodeWithConfidence(
   bunsetsu: readonly Bunsetsu[],
-  model: LinearModel,
+  model: ScoringModel,
 ): { heads: Array<number | null>; confidences: Array<Confidence | null> } {
   const partialTree = new PartialTree()
   const confidences: Array<Confidence | null> = new Array(bunsetsu.length).fill(null)
+  const score = (dep: number, head: number): number =>
+    model.score(extractFeatureParts(bunsetsu, dep, head, partialTree, undefined, model.features))
+
+  if (model.decoder === 'ranking') {
+    const heads = decodeRanking(bunsetsu.length, score, (dep, head, margin) => {
+      // 候補が1つしかない(直後が根)場合は比較対象が無く、分類器の判定を経ていない。
+      const forced = margin === Number.POSITIVE_INFINITY
+      const s = forced ? 0 : margin
+      confidences[dep] = { score: s, probability: model.probability(s), forced }
+      partialTree.record(bunsetsu, dep, head)
+    })
+    return { heads, confidences }
+  }
 
   const heads = runShiftReduce(
     bunsetsu.length,
     (dep, head) => {
-      const s = model.score(extractFeatures(bunsetsu, dep, head, partialTree))
+      const s = score(dep, head)
       const attach = s > 0
       if (attach) {
         confidences[dep] = { score: s, probability: model.probability(Math.abs(s)), forced: false }
@@ -50,7 +80,7 @@ function decodeWithConfidence(
       // decide() は呼ばれていないので confidences[dep] はまだ null のまま。
       // record 前の部分木状態でスコアリングし、decide() と同じ条件で算出する。
       if (confidences[dep] === null) {
-        const s = model.score(extractFeatures(bunsetsu, dep, head, partialTree))
+        const s = score(dep, head)
         confidences[dep] = { score: s, probability: model.probability(Math.abs(s)), forced: true }
       }
       partialTree.record(bunsetsu, dep, head)
@@ -63,17 +93,18 @@ function decodeWithConfidence(
 /** 学習済み線形モデルで係り受けを解析する。bunsetsu は1文分を想定（複数文は非対応）。 */
 export function parseWithModel(
   bunsetsu: readonly Bunsetsu[],
-  model: LinearModel,
+  model: ScoringModel,
   confidence = false,
 ): Bunsetsu[] {
-  const { heads, confidences } = decodeWithConfidence(bunsetsu, model)
   if (confidence) {
+    const { heads, confidences } = decodeWithConfidence(bunsetsu, model)
     return bunsetsu.map((b, i) => ({
       ...b,
       head: heads[i] ?? null,
       confidence: confidences[i] ?? null,
     }))
   }
+  const heads = decodeHeads(bunsetsu, model)
   return bunsetsu.map((b, i) => ({ ...b, head: heads[i] ?? null }))
 }
 
@@ -87,7 +118,7 @@ export interface ParserOptions {
    * 自動解決できない環境(ブラウザ等)ではエラーを投げる - ルールベース解析への
    * 黙ったフォールバックはしない。
    */
-  model?: LinearModelData
+  model?: ModelInput
   confidence?: boolean
   /** kuromoji 辞書ファイルの場所（ブラウザ環境等、Node のデフォルト探索が使えない
    *  場合に指定する）。kuromojin の tokenize() にそのまま渡す。 */
@@ -106,12 +137,12 @@ export interface Parser {
  * '../model/model.json' で届く)。ブラウザ等 fs もこの相対パスも使えない環境では、原因を
  * 特定できるエラーメッセージとともに失敗する。
  */
-async function loadDefaultModel(): Promise<LinearModel> {
+async function loadDefaultModel(): Promise<ScoringModel> {
   try {
     const { readFile } = await import('node:fs/promises')
     const url = new URL('../model/model.json', import.meta.url)
     const raw = await readFile(url, 'utf-8')
-    return new LinearModel(JSON.parse(raw) as LinearModelData)
+    return createModel(JSON.parse(raw) as ModelInput)
   } catch (err) {
     throw new Error(
       'Failed to auto-resolve the bundled model (model/model.json). In environments where ' +
@@ -122,10 +153,10 @@ async function loadDefaultModel(): Promise<LinearModel> {
 }
 
 export async function loadParser(options: ParserOptions = {}): Promise<Parser> {
-  const model = options.model
-    ? new LinearModel(options.model)
+  const model: ScoringModel = options.model
+    ? createModel(options.model)
     : options.modelPath
-      ? await LinearModel.load(options.modelPath)
+      ? await loadModelFile(options.modelPath)
       : await loadDefaultModel()
   const defaultConfidence = options.confidence ?? false
 

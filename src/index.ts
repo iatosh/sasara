@@ -4,7 +4,13 @@ import type { Bunsetsu } from './types.js'
 
 export { loadParser, parseWithModel } from './inference.js'
 export type { Parser, ParserOptions, Confidence } from './inference.js'
-export type { LinearModelData, Calibration } from './model.js'
+export type {
+  LinearModelData,
+  HashedModelData,
+  HashedModelJSON,
+  ModelInput,
+  Calibration,
+} from './model.js'
 export { chunk }
 export type { Bunsetsu, KuromojiToken } from './types.js'
 

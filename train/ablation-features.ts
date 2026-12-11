@@ -1,0 +1,176 @@
+import { appendFile } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { FeatureOptions } from '../src/features.js'
+import { decodeHeads } from '../src/inference.js'
+import { type DecoderKind, HashedModel, LinearModel, type ScoringModel } from '../src/model.js'
+import { validateParse } from '../src/parser.js'
+import type { Bunsetsu } from '../src/types.js'
+import { buildFrequencyFilter } from './surface-filter.js'
+import {
+  computeUAS,
+  type DevSet,
+  fitPrepared,
+  loadAlignedGold,
+  prepareTraining,
+  serializeFit,
+} from './train.js'
+
+/**
+ * Ablation for issue #4: feature groups, the candidate-ranking decoder, and feature hashing.
+ *
+ *   npx tsx train/ablation-features.ts baseline between lexical next conj groups pairs \
+ *     ranking ranking+groups hash16 hash18 ...
+ *
+ * A configuration is a list of parts joined by "+":
+ *   between, lexical, next, conj   one feature group
+ *   groups                         the four groups together
+ *   pairs                          every pair of first-order features
+ *   ranking                        candidate-ranking decoder (structured perceptron)
+ *   hash<bits>                     train in a 2^bits hashed space, Int8 weights
+ *   baseline                       nothing (the shipped configuration)
+ *
+ * Every run uses the production settings otherwise (20 epochs, surface threshold k=3) and
+ * seeds 1, 2, 3. UAS is on gold bunsetsu boundaries, decoded the way `npm run bench` decodes
+ * (the written model, no surface filter). Choices are made on GSD dev; test and PUD are
+ * printed for the record only. Set ABLATION_OUT to append one JSON line per configuration.
+ */
+const SEEDS = [1, 2, 3]
+const SURFACE_THRESHOLD_K = 3
+const EPOCHS = 20
+
+interface Config {
+  name: string
+  features: FeatureOptions
+  decoder: DecoderKind
+  hashBits?: number
+}
+
+export function parseConfig(name: string): Config {
+  const features: FeatureOptions = {}
+  let decoder: DecoderKind = 'shift-reduce'
+  let hashBits: number | undefined
+  for (const part of name.split('+')) {
+    if (part === 'baseline') continue
+    else if (part === 'between') features.between = true
+    else if (part === 'lexical') features.lexical = true
+    else if (part === 'next') features.nextCandidate = true
+    else if (part === 'conj') features.conjunctions = true
+    else if (part === 'pairs') features.allPairs = true
+    else if (part === 'groups') {
+      features.between = true
+      features.lexical = true
+      features.nextCandidate = true
+      features.conjunctions = true
+    } else if (part === 'ranking') decoder = 'ranking'
+    else if (/^hash\d+$/.test(part)) hashBits = Number(part.slice(4))
+    else throw new Error(`unknown configuration part "${part}" in "${name}"`)
+  }
+  return { name, features, decoder, hashBits }
+}
+
+function uasOf(model: ScoringModel, set: DevSet): number {
+  return computeUAS(
+    set.bunsetsu.map((b) => decodeHeads(b, model)),
+    set.goldHeads,
+  )
+}
+
+function allValid(model: ScoringModel, set: DevSet): boolean {
+  return set.bunsetsu.every((b) => {
+    const heads = decodeHeads(b, model)
+    return validateParse(b.map((x, i) => ({ ...x, head: heads[i] ?? null })))
+  })
+}
+
+async function loadSet(file: string): Promise<DevSet> {
+  const bunsetsu: Bunsetsu[][] = await loadAlignedGold(file)
+  return { bunsetsu, goldHeads: bunsetsu.map((s) => s.map((b) => b.head)) }
+}
+
+function stat(values: readonly number[], digits = 2): string {
+  const mean = values.reduce((a, b) => a + b, 0) / values.length
+  const pct = (v: number): string => (v * 100).toFixed(digits)
+  return `${pct(mean)} [${pct(Math.min(...values))}–${pct(Math.max(...values))}]`
+}
+
+async function main(): Promise<void> {
+  const root = path.dirname(fileURLToPath(import.meta.url))
+  const dataDir = path.join(root, 'data')
+  const names = process.argv.slice(2)
+  if (names.length === 0) throw new Error('give at least one configuration, e.g. "baseline"')
+  const configs = names.map(parseConfig)
+
+  const trainGold = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-train.conllu'))
+  const dev = await loadSet(path.join(dataDir, 'ja_gsd-ud-dev.conllu'))
+  const test = await loadSet(path.join(dataDir, 'ja_gsd-ud-test.conllu'))
+  const pud = await loadSet(path.join(dataDir, 'ja_pud-ud-test.conllu'))
+  const surfaceFilter = buildFrequencyFilter(trainGold, SURFACE_THRESHOLD_K)
+
+  console.log(
+    '| Configuration | GSD dev UAS, mean [range] | GSD test UAS | PUD UAS | Non-zero weights | Model bytes | Features per decision |',
+  )
+  console.log('|---|---|---|---|---|---|---|')
+
+  for (const config of configs) {
+    const started = Date.now()
+    const prepared = prepareTraining(trainGold, {
+      epochs: EPOCHS,
+      surfaceFilter,
+      features: config.features,
+      decoder: config.decoder,
+      hashBits: config.hashBits,
+    })
+    const runs: Array<{
+      seed: number
+      dev: number
+      test: number
+      pud: number
+      weights: number
+      bytes: number
+      valid: boolean
+      epoch: number
+    }> = []
+    for (const seed of SEEDS) {
+      const fit = fitPrepared(prepared, dev, seed)
+      const model: ScoringModel = fit.hashed
+        ? new HashedModel(fit.hashed)
+        : new LinearModel(fit.linear!)
+      runs.push({
+        seed,
+        dev: uasOf(model, dev),
+        test: uasOf(model, test),
+        pud: uasOf(model, pud),
+        weights: fit.nonZeroWeights,
+        bytes: serializeFit(fit).length,
+        valid: allValid(model, dev),
+        epoch: fit.bestEpoch,
+      })
+      const r = runs[runs.length - 1]!
+      console.error(
+        `${config.name} seed=${seed}: dev=${(r.dev * 100).toFixed(2)} test=${(r.test * 100).toFixed(2)} ` +
+          `pud=${(r.pud * 100).toFixed(2)} weights=${r.weights} bytes=${r.bytes} epoch=${r.epoch} valid=${r.valid}`,
+      )
+    }
+    const mean = (pick: (r: (typeof runs)[number]) => number): number =>
+      runs.reduce((a, r) => a + pick(r), 0) / runs.length
+    console.log(
+      `| ${config.name} | ${stat(runs.map((r) => r.dev))} | ${stat(runs.map((r) => r.test))} | ` +
+        `${stat(runs.map((r) => r.pud))} | ${Math.round(mean((r) => r.weights)).toLocaleString('en-US')} | ` +
+        `${Math.round(mean((r) => r.bytes)).toLocaleString('en-US')} | ${prepared.featuresPerDecision.toFixed(0)} |`,
+    )
+    if (process.env.ABLATION_OUT) {
+      await appendFile(
+        process.env.ABLATION_OUT,
+        `${JSON.stringify({ config: config.name, seconds: (Date.now() - started) / 1000, featuresPerDecision: prepared.featuresPerDecision, runs })}\n`,
+      )
+    }
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err)
+    process.exitCode = 1
+  })
+}
