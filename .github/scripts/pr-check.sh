@@ -20,11 +20,11 @@ for n in $issues; do
   [[ $state == open ]] || err "Closes #$n: must be an open issue (got: $state)"
 done
 
-if [[ $PR_BRANCH =~ ^issue-([0-9]+)-[a-z0-9-]+$ ]]; then
+if [[ $PR_BRANCH =~ issue-([0-9]+)-[a-z0-9-]+$ ]]; then
   grep -qx "${BASH_REMATCH[1]}" <<<"$issues" ||
     err "Branch $PR_BRANCH is for #${BASH_REMATCH[1]}, which the body does not close"
 else
-  err "Branch must be issue-<number>-<slug> (got: $PR_BRANCH)"
+  err "Branch must end with issue-<number>-<slug> (got: $PR_BRANCH)"
 fi
 
 exit $fail
