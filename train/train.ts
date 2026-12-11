@@ -1,13 +1,12 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { extractFeatures, PartialTree, type SurfaceFilter } from '../src/features.js'
 import { LinearModel, type LinearModelData } from '../src/model.js'
 import { runShiftReduce, validateParse } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
-import type { AlignedSentence } from './align.js'
-import { alignAll } from './align.js'
-import { parseConlluGold } from './gold.js'
+import { alignedToBunsetsu } from './align.js'
+import { formatGoldCorpusStats, type GoldCorpusStats, loadGoldCorpus } from './corpus.js'
 
 export interface OracleExample {
   depIndex: number
@@ -48,18 +47,7 @@ export function decodeShiftReduce(
   )
 }
 
-export function alignedToBunsetsu(
-  aligned: AlignedSentence,
-  headSource: 'gold' | 'none',
-): Bunsetsu[] {
-  return aligned.bunsetsu.map((b, index) => ({
-    index,
-    tokens: [...b.tokens],
-    surface: b.tokens.map((t) => t.surface_form).join(''),
-    head: headSource === 'gold' ? b.head : null,
-  }))
-}
-
+/** rootを除く係り先の正解率(UAS)。 */
 export function computeUAS(
   predicted: ReadonlyArray<ReadonlyArray<number | null>>,
   gold: ReadonlyArray<ReadonlyArray<number | null>>,
@@ -222,22 +210,57 @@ function roundWeights(data: LinearModelData, decimals: number): LinearModelData 
 const PRUNE_THRESHOLD_CANDIDATES = [0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 3, 5, 8, 12, 20]
 const PRUNE_UAS_TOLERANCE = 0.002
 
+export interface PruneCandidate {
+  threshold: number
+  /** この閾値で刈り込んだモデルの dev UAS。 */
+  uas: number
+  /** この閾値で刈り込み、丸めたモデルの JSON のバイト数。 */
+  bytes: number
+}
+
+/**
+ * devでのUAS低下がPRUNE_UAS_TOLERANCE以下に収まる範囲で、モデルサイズを最も削れる
+ * (最大の)刈り込み閾値を選ぶ。maxBytes を渡した場合、そのモデルが上限を超えるなら、
+ * 上限に収まる最小の閾値まで刈り込みを強める。candidates は閾値の昇順。
+ */
+export function choosePruneThreshold(
+  candidates: readonly PruneCandidate[],
+  unprunedUAS: number,
+  maxBytes?: number,
+): PruneCandidate {
+  let best = candidates[0]
+  for (const candidate of candidates) {
+    if (unprunedUAS - candidate.uas <= PRUNE_UAS_TOLERANCE) best = candidate
+  }
+  if (best === undefined) throw new Error('no pruning candidates')
+  if (maxBytes === undefined || best.bytes <= maxBytes) return best
+
+  const fitting = candidates.find((c) => c.threshold > best.threshold && c.bytes <= maxBytes)
+  if (fitting === undefined) {
+    throw new Error(`no pruning threshold brings the model within the budget of ${maxBytes} bytes`)
+  }
+  return fitting
+}
+
 function selectPruneThreshold(
   snapshot: LinearModelData,
   devBunsetsu: readonly Bunsetsu[][],
   devGoldHeads: ReadonlyArray<ReadonlyArray<number | null>>,
   unprunedUAS: number,
   surfaceFilter?: SurfaceFilter,
-): { threshold: number; uas: number } {
-  let best = { threshold: 0, uas: unprunedUAS }
-  for (const threshold of PRUNE_THRESHOLD_CANDIDATES) {
+  maxBytes?: number,
+): PruneCandidate {
+  const candidates = PRUNE_THRESHOLD_CANDIDATES.map((threshold) => {
     const pruned = pruneLowWeights(snapshot, threshold)
     const model = new LinearModel(pruned)
     const predicted = devBunsetsu.map((b) => decodeShiftReduce(b, model, surfaceFilter))
-    const uas = computeUAS(predicted, devGoldHeads)
-    if (unprunedUAS - uas <= PRUNE_UAS_TOLERANCE) best = { threshold, uas }
-  }
-  return best
+    return {
+      threshold,
+      uas: computeUAS(predicted, devGoldHeads),
+      bytes: Buffer.byteLength(JSON.stringify(roundWeights(pruned, 3)), 'utf-8'),
+    }
+  })
+  return choosePruneThreshold(candidates, unprunedUAS, maxBytes)
 }
 
 export interface TrainOptions {
@@ -245,12 +268,20 @@ export interface TrainOptions {
   surfaceFilter?: SurfaceFilter
   seed?: number
   trainGoldOverride?: Bunsetsu[][]
+  /**
+   * 書き出すモデル(JSON)のバイト数の上限。devのUAS許容幅で選んだ刈り込みでは超える場合に、
+   * 収まるところまで刈り込みを強める。未指定なら上限なし（従来通り）。
+   */
+  maxModelBytes?: number
 }
 
 export interface TrainReport {
   trainSentences: number
+  /** 学習データの変換の集計。trainGoldOverride を渡した場合は無い。 */
+  trainGoldStats?: GoldCorpusStats
   trainOracleDiscard: OracleDiscardBreakdown
   devSentences: number
+  devGoldStats: GoldCorpusStats
   devOracleDiscard: OracleDiscardBreakdown
   bestEpoch: number
   bestDevUAS: number
@@ -259,10 +290,9 @@ export interface TrainReport {
   modelBytes: number
 }
 
+/** 変換済みの正解（corpus.ts）を、係り先つきの Bunsetsu[] として読む。 */
 export async function loadAlignedGold(conlluPath: string): Promise<Bunsetsu[][]> {
-  const source = await readFile(conlluPath, 'utf-8')
-  const golds = parseConlluGold(source)
-  const { sentences } = await alignAll(golds)
+  const { sentences } = await loadGoldCorpus(conlluPath)
   return sentences.map((s) => alignedToBunsetsu(s, 'gold'))
 }
 
@@ -271,21 +301,26 @@ export async function train(
   modelOutPath: string,
   options: TrainOptions = { epochs: 20 },
 ): Promise<TrainReport> {
+  const trainCorpus =
+    options.trainGoldOverride === undefined
+      ? await loadGoldCorpus(path.join(dataDir, 'ja_gsd-ud-train.conllu'))
+      : undefined
   const trainGold =
     options.trainGoldOverride ??
-    (await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-train.conllu')))
+    (trainCorpus?.sentences ?? []).map((s) => alignedToBunsetsu(s, 'gold'))
 
-  const devSource = await readFile(path.join(dataDir, 'ja_gsd-ud-dev.conllu'), 'utf-8')
-  const devGolds = parseConlluGold(devSource)
-  const { sentences: devAligned } = await alignAll(devGolds)
+  const devCorpus = await loadGoldCorpus(path.join(dataDir, 'ja_gsd-ud-dev.conllu'))
 
   const { sentences: trainSentences, discardBreakdown: trainOracleDiscard } = buildTrainingSentences(
     trainGold,
     options.surfaceFilter,
   )
-  const devGoldForTrain = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-dev.conllu'))
-  const { discardBreakdown: devOracleDiscard } = buildTrainingSentences(devGoldForTrain)
-  const devAllBunsetsu = devAligned.map((s) => alignedToBunsetsu(s, 'gold'))
+  // Every sentence loadGoldCorpus returns passes validateParse, so the oracle reproduces its
+  // tree and the discard counts below are expected to be 0. They stay as a check on the oracle
+  // (and on trainGoldOverride, which can carry anything). Dev UAS (bestDevUAS, pruning threshold
+  // selection, prunedDevUAS) is measured on the same converted dev set evaluate.ts uses.
+  const devAllBunsetsu = devCorpus.sentences.map((s) => alignedToBunsetsu(s, 'gold'))
+  const { discardBreakdown: devOracleDiscard } = buildTrainingSentences(devAllBunsetsu)
   const devAllGoldHeads = devAllBunsetsu.map((s) => s.map((b) => b.head))
 
   const trainer = new AveragedPerceptronTrainer()
@@ -321,6 +356,7 @@ export async function train(
     devAllGoldHeads,
     bestDevUAS,
     options.surfaceFilter,
+    options.maxModelBytes,
   )
   const finalModel = roundWeights(pruneLowWeights(bestSnapshot, pruneThreshold), 3)
   const json = JSON.stringify(finalModel)
@@ -329,8 +365,10 @@ export async function train(
 
   return {
     trainSentences: trainSentences.length,
+    ...(trainCorpus ? { trainGoldStats: trainCorpus.stats } : {}),
     trainOracleDiscard,
     devSentences: devAllBunsetsu.length,
+    devGoldStats: devCorpus.stats,
     devOracleDiscard,
     bestEpoch,
     bestDevUAS,
@@ -347,6 +385,8 @@ async function main(): Promise<void> {
 
   const report = await train(dataDir, modelOutPath)
 
+  if (report.trainGoldStats) console.log(formatGoldCorpusStats('GSD train', report.trainGoldStats))
+  console.log(formatGoldCorpusStats('GSD dev', report.devGoldStats))
   console.log(
     `train: ${report.trainSentences} sentences (${report.trainOracleDiscard.total} oracle-inconsistent discarded: ` +
       `${report.trainOracleDiscard.nonProjective} non-projective, ${report.trainOracleDiscard.unexplained} unexplained)`,

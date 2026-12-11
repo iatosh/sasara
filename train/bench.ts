@@ -15,9 +15,14 @@ interface PRF {
 export interface BenchDataset {
   name: string
   file: string
+  /** Sentences used for every score: the ones the gold conversion keeps (train/corpus.ts). */
   sentences: number
+  /** Sentences in the file. */
+  totalSentences: number
+  /** Head accuracy on gold bunsetsu boundaries, root excluded. */
   uas: number
   boundary: PRF
+  /** Automatic chunking followed by parsing, scored on the same sentences. */
   endToEnd: PRF & { sentences: number }
 }
 
@@ -50,6 +55,7 @@ export async function runBench(modelPath: string, dataDir: string): Promise<Benc
       name,
       file,
       sentences: report.sentences,
+      totalSentences: report.totalSentences,
       uas: report.modelUAS,
       boundary: {
         precision: report.boundaryPrecision,
@@ -109,7 +115,7 @@ function describeEnvironment(env: BenchResult['environment']): string {
 
 export function formatMarkdown(result: BenchResult, baseline?: BenchResult): string {
   const lines: string[] = [
-    '| Dataset | Sentences (aligned / all) | UAS | Boundary P | Boundary R | Boundary F1 | End-to-end P | End-to-end R | End-to-end F1 |',
+    '| Dataset | Sentences (used / in file) | UAS | Boundary P | Boundary R | Boundary F1 | End-to-end P | End-to-end R | End-to-end F1 |',
     '|---|---|---|---|---|---|---|---|---|',
   ]
   for (const d of result.datasets) {
@@ -117,7 +123,7 @@ export function formatMarkdown(result: BenchResult, baseline?: BenchResult): str
     lines.push(
       `| ${[
         d.name,
-        `${d.sentences} / ${d.endToEnd.sentences}`,
+        `${d.sentences} / ${d.totalSentences}`,
         percentCell(d.uas, b?.uas),
         percentCell(d.boundary.precision, b?.boundary.precision),
         percentCell(d.boundary.recall, b?.boundary.recall),
