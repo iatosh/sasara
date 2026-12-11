@@ -67,7 +67,6 @@ function isAdnominal(token: KuromojiToken): boolean {
 
 function isIndependent(token: KuromojiToken): boolean {
   if (!INDEPENDENT_POS.has(token.pos)) return false
-  // 付属語の一種として現れる「非自立」「接尾」は自立語扱いしない
   if (token.pos_detail_1 === '非自立' || token.pos_detail_1 === '接尾')
     return false
   return true

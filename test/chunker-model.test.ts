@@ -101,9 +101,9 @@ describe('trainChunker', () => {
         group.push(token)
         length += token.surface_form.length
       }
-      return { tokens: group, head: null }
+      return { tokens: group, head: null, type: 'D' as const }
     })
-    return { tokens: all, bunsetsu }
+    return { text: parts.join(''), tokens: all, bunsetsu, merged: 0 }
   }
 
   it('labels the first token of each gold bunsetsu', async () => {

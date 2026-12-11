@@ -1,10 +1,5 @@
 import type { Bunsetsu, KuromojiToken } from './types.js'
 
-/**
- * Sassano流の線形時間シフトリデュース。decideがtrueを返す限りstack topをcurrentへ
- * 結合(pop)し、falseなら止めてcurrentをpushする。最終文節(root)に到達したら
- * 残っているstackを無条件で全てcurrentへ結合する(根に接続する制約を保証するため)。
- */
 export function runShiftReduce(
   n: number,
   decide: (depIndex: number, headIndex: number) => boolean,
@@ -33,7 +28,6 @@ export function runShiftReduce(
 
 const PREDICATE_POS = new Set(['動詞', '形容詞', '助動詞'])
 
-/** 文節末尾の実質的な語（末尾の記号を無視した最後の形態素）。 */
 function tailToken(bunsetsu: Bunsetsu): KuromojiToken | undefined {
   const tokens = bunsetsu.tokens
   for (let i = tokens.length - 1; i >= 0; i--) {
@@ -55,14 +49,6 @@ function isNounHeaded(bunsetsu: Bunsetsu): boolean {
   return bunsetsu.tokens[0]?.pos === '名詞'
 }
 
-/**
- * ルールベースの係り受けベースライン。
- * - 係助詞（は・も等）で終わる文節は文末の主節述語へ（トピックは節を飛び越えて主節に係る）
- * - 用言（動詞・形容詞・助動詞）または連体詞で終わり、直後が体言文節なら連体修飾として直後の体言へ
- * - それ以外（体言・格助詞終わりなど）は右側最近傍の用言文節へ
- * - いずれにも該当しなければ隣接文節へフォールバック
- * 制約（後方係り・非交差・最終文節=根）は維持される。
- */
 export function parseRuleBased(bunsetsu: readonly Bunsetsu[]): Bunsetsu[] {
   const last = bunsetsu.length - 1
   const heads: (number | null)[] = bunsetsu.map(() => null)
@@ -101,7 +87,6 @@ export function parseRuleBased(bunsetsu: readonly Bunsetsu[]): Bunsetsu[] {
   return bunsetsu.map((b, index) => ({ ...b, head: heads[index] ?? null }))
 }
 
-/** 係り受け制約を満たすか検証する: 後方係り・非交差・最終文節が根。 */
 export function validateParse(bunsetsu: readonly Bunsetsu[]): boolean {
   const last = bunsetsu.length - 1
 

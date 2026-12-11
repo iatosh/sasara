@@ -1,13 +1,12 @@
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { chunk } from '../src/chunker.js'
 import { type BoundarySurfaceFilter, boundaryFeatures, chunkWithModel } from '../src/chunker-model.js'
 import { LinearModel, type LinearWeights } from '../src/model.js'
-import { type AlignedSentence, alignAll } from './align.js'
+import type { AlignedSentence } from './align.js'
+import { loadGoldCorpus } from './corpus.js'
 import { type Chunker, evaluate } from './evaluate.js'
-import { parseConlluGold } from './gold.js'
 import {
   AveragedPerceptronTrainer,
   mulberry32,
@@ -24,8 +23,7 @@ const PRUNE_THRESHOLD_CANDIDATES = [0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1
 const PRUNE_F1_TOLERANCE = 0.0005
 
 export async function loadAligned(conlluPath: string): Promise<AlignedSentence[]> {
-  const golds = parseConlluGold(await readFile(conlluPath, 'utf-8'))
-  return (await alignAll(golds)).sentences
+  return (await loadGoldCorpus(conlluPath)).sentences
 }
 
 /** For each token, whether it starts a bunsetsu in gold. */

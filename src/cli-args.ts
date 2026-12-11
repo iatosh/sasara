@@ -11,7 +11,6 @@ export interface CliOptions {
 
 const VALID_FORMATS = new Set(['tree', 'list', 'json'])
 
-/** Parses argv (no dependencies, no external arg-parsing library). Throws on invalid input. */
 export function parseArgs(argv: readonly string[]): CliOptions {
   const opts: CliOptions = {
     format: 'tree',
