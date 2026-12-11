@@ -93,7 +93,7 @@ Brier score は 0.1076（全アーク）。`forced=true`（文末強制併合。
 
 ## 素性・デコーダ・重みの格納の実験（#4）
 
-`npx tsx train/ablation-features.ts <構成>...` で再現できます。各構成をシード 1, 2, 3 で学習し、GSD dev の UAS（正解の文節境界）の平均と範囲を比べました。採否は dev だけで決めています。#14 より前の正解データでの値です。
+`npx tsx train/ablation-features.ts <構成>...` で再現できます。各構成をシード 1, 2, 3 で学習し、GSD dev の UAS（正解の文節境界）の平均と範囲を比べました。採否は dev だけで決めています。`main` のスクリプトは採用した部分（`next`、`pairs`、`hash<bits>`）だけを実行できます。不採用の構成はブランチ `issue-4-dropped-experiments` で再現できます。#14 より前の正解データでの値です。
 
 | 構成 | GSD dev UAS、平均 [最小–最大] | 重みの数（0 以外） | モデルのバイト数 |
 |---|---|---|---|

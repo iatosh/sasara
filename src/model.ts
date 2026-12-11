@@ -6,9 +6,6 @@ export interface Calibration {
   b: number
 }
 
-/** 'shift-reduce': 係る/係らないの二値判定(既定)。'ranking': 候補の中から係り先を選ぶ。 */
-export type DecoderKind = 'shift-reduce' | 'ranking'
-
 export interface LinearModelData {
   bias: number
   weights: Record<string, number>
@@ -16,8 +13,6 @@ export interface LinearModelData {
   calibration?: Calibration
   /** 学習時に有効だった追加の素性グループ。省略時は従来の素性のみ。 */
   features?: FeatureOptions
-  /** 学習時のデコーダ。省略時は 'shift-reduce'。 */
-  decoder?: DecoderKind
 }
 
 /**
@@ -32,7 +27,6 @@ export interface HashedModelData {
   table: Int8Array
   calibration?: Calibration
   features?: FeatureOptions
-  decoder?: DecoderKind
 }
 
 /** ハッシュ版モデルの JSON 形式: 重み表を base64 の文字列で持つ(model/model.json に置ける)。 */
@@ -44,7 +38,6 @@ export type ModelInput = LinearModelData | HashedModelData | HashedModelJSON | U
 /** デコーダが必要とするモデルの面。文字列キー版とハッシュ版が実装する。 */
 export interface ScoringModel {
   readonly features: FeatureOptions
-  readonly decoder: DecoderKind
   score(parts: FeatureParts): number
   probability(x: number): number
 }
@@ -76,11 +69,9 @@ function platt(cal: Calibration | undefined, x: number): number {
 /** 平均化パーセプトロンで学習した重みを線形和で評価するモデル。 */
 export class LinearModel implements ScoringModel {
   readonly features: FeatureOptions
-  readonly decoder: DecoderKind
 
   constructor(public readonly data: LinearModelData) {
     this.features = data.features ?? {}
-    this.decoder = data.decoder ?? 'shift-reduce'
   }
 
   score(parts: FeatureParts | readonly string[]): number {
@@ -102,8 +93,7 @@ export class LinearModel implements ScoringModel {
   }
 
   /**
-   * スコアをPlatt較正で P(その係り先が正しい) に変換する。シフトリデュースでは |score|、
-   * 候補ランキングでは最高点と次点の差を渡す。model.jsonにcalibrationが無ければ較正不能の
+   * |score| をPlatt較正で P(attach判定が正しい) に変換する。model.jsonにcalibrationが無ければ較正不能の
    * ためNaNを返す(黙って0.5等を返さず、呼び出し側に較正なしを明示させるため)。
    */
   probability(x: number): number {
@@ -153,7 +143,6 @@ export function hashFeatureParts(parts: FeatureParts, allPairs: boolean, mask: n
 
 export class HashedModel implements ScoringModel {
   readonly features: FeatureOptions
-  readonly decoder: DecoderKind
   private readonly mask: number
   private hashes = new Int32Array(64)
 
@@ -162,7 +151,6 @@ export class HashedModel implements ScoringModel {
       throw new Error(`hashed model table has ${data.table.length} weights, expected 2^${data.bits}`)
     }
     this.features = data.features ?? {}
-    this.decoder = data.decoder ?? 'shift-reduce'
     this.mask = data.table.length - 1
   }
 

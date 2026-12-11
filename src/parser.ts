@@ -31,42 +31,6 @@ export function runShiftReduce(
   return heads
 }
 
-/**
- * 候補ランキングによる復号。係り元を後ろから2番目の文節から先頭へ順に処理する。係り元 i の
- * 候補は、既存の依存と交差しない j > i: j = i+1 から係り先を根までたどった列。各候補を
- * score で採点し最高点を係り先にする(同点は近い方)。後方係り・非交差・最終文節=根は
- * 構成上つねに満たされる。onAttach には最高点と次点の差(margin、候補が1つなら Infinity)を渡す。
- */
-export function decodeRanking(
-  n: number,
-  score: (depIndex: number, candidateIndex: number) => number,
-  onAttach?: (depIndex: number, headIndex: number, margin: number, bestScore: number) => void,
-): Array<number | null> {
-  const heads: Array<number | null> = new Array(n).fill(null)
-
-  for (let dep = n - 2; dep >= 0; dep--) {
-    let best = -1
-    let bestScore = Number.NEGATIVE_INFINITY
-    let secondScore = Number.NEGATIVE_INFINITY
-    let candidate: number | null = dep + 1
-    while (candidate !== null) {
-      const s = score(dep, candidate)
-      if (s > bestScore) {
-        secondScore = bestScore
-        bestScore = s
-        best = candidate
-      } else if (s > secondScore) {
-        secondScore = s
-      }
-      candidate = heads[candidate] ?? null
-    }
-    heads[dep] = best
-    onAttach?.(dep, best, bestScore - secondScore, bestScore)
-  }
-
-  return heads
-}
-
 const PREDICATE_POS =new Set(['動詞', '形容詞', '助動詞'])
 
 /** 文節末尾の実質的な語（末尾の記号を無視した最後の形態素）。 */

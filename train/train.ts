@@ -11,7 +11,6 @@ import {
 } from '../src/features.js'
 import { decodeHeads } from '../src/inference.js'
 import {
-  type DecoderKind,
   encodeHashedModel,
   type HashedModelData,
   hashedModelToJSON,
@@ -55,7 +54,7 @@ export function deriveOracleExamples(gold: readonly Bunsetsu[]): OracleResult {
 }
 
 /** モデルのスコアで判定しながらシフトリデュースを実行し、係り先を推論する。 */
-/** モデルのデコーダ・素性設定に従って係り先を推論する(名前は互換のため残している)。 */
+/** モデルの素性設定に従って係り先を推論する(名前は互換のため残している)。 */
 export function decodeShiftReduce(
   bunsetsu: readonly Bunsetsu[],
   model: ScoringModel,
@@ -295,13 +294,11 @@ function snapshotModel(
   snapshot: Snapshot,
   indexer: Indexer,
   features: FeatureOptions,
-  decoder: DecoderKind,
   scale = 1,
 ): ScoringModel {
   const { weights, bias } = snapshot
   return {
     features,
-    decoder,
     score(parts: FeatureParts): number {
       const ids = indexer.ids(parts, false)
       let s = 0
@@ -317,17 +314,11 @@ interface BinaryExample {
   label: boolean
 }
 
-interface RankingExample {
-  candidates: Int32Array[]
-  gold: number
-}
-
 /** 素性を位置の配列にした学習データ。シードによらないので、シードを変えて使い回せる。 */
 export interface PreparedTraining {
   options: ResolvedOptions
   indexer: Indexer
   binary: BinaryExample[][]
-  ranking: RankingExample[][]
   trainSentences: number
   trainOracleDiscard: OracleDiscardBreakdown
   /** 1判定あたりの素性数の平均(対を含む)。 */
@@ -338,28 +329,7 @@ interface ResolvedOptions {
   epochs: number
   surfaceFilter?: SurfaceFilter
   features: FeatureOptions
-  decoder: DecoderKind
   hashBits?: number
-}
-
-/**
- * 候補ランキングの教師データ。係り元を後ろから順に処理し、正解木をたどって候補列を作る
- * (decodeRanking と同じ順序・同じ部分木状態)。候補が1つの係り元は学習に使わない。
- */
-export function deriveRankingExamples(
-  gold: readonly Bunsetsu[],
-): Array<{ depIndex: number; candidates: number[]; gold: number }> {
-  const out: Array<{ depIndex: number; candidates: number[]; gold: number }> = []
-  for (let dep = gold.length - 2; dep >= 0; dep--) {
-    const candidates: number[] = []
-    let c: number | null = dep + 1
-    while (c !== null && c !== undefined) {
-      candidates.push(c)
-      c = gold[c]?.head ?? null
-    }
-    out.push({ depIndex: dep, candidates, gold: candidates.indexOf(gold[dep]?.head ?? -1) })
-  }
-  return out
 }
 
 export function prepareTraining(
@@ -370,7 +340,6 @@ export function prepareTraining(
     epochs: options.epochs,
     surfaceFilter: options.surfaceFilter,
     features: options.features ?? {},
-    decoder: options.decoder ?? 'shift-reduce',
     hashBits: options.hashBits,
   }
   const allPairs = resolved.features.allPairs === true
@@ -379,7 +348,6 @@ export function prepareTraining(
       ? new HashedIndexer(resolved.hashBits, allPairs)
       : new ExactIndexer(allPairs)
   const binary: BinaryExample[][] = []
-  const ranking: RankingExample[][] = []
   const discard: OracleDiscardBreakdown = { total: 0, nonProjective: 0, unexplained: 0 }
   let decisions = 0
   let featureCount = 0
@@ -396,27 +364,6 @@ export function prepareTraining(
   }
 
   for (const bunsetsu of golds) {
-    if (resolved.decoder === 'ranking') {
-      if (!validateParse(bunsetsu)) {
-        discard.total++
-        discard.nonProjective++
-        continue
-      }
-      const tree = new PartialTree()
-      const examples: RankingExample[] = []
-      for (const ex of deriveRankingExamples(bunsetsu)) {
-        if (ex.candidates.length > 1) {
-          examples.push({
-            candidates: ex.candidates.map((c) => idsOf(bunsetsu, ex.depIndex, c, tree)),
-            gold: ex.gold,
-          })
-        }
-        tree.record(bunsetsu, ex.depIndex, ex.candidates[ex.gold]!)
-      }
-      ranking.push(examples)
-      continue
-    }
-
     const { examples, consistent } = deriveOracleExamples(bunsetsu)
     if (!consistent) {
       discard.total++
@@ -441,8 +388,7 @@ export function prepareTraining(
     options: resolved,
     indexer,
     binary,
-    ranking,
-    trainSentences: resolved.decoder === 'ranking' ? ranking.length : binary.length,
+    trainSentences: binary.length,
     trainOracleDiscard: discard,
     featuresPerDecision: decisions === 0 ? 0 : featureCount / decisions,
   }
@@ -479,11 +425,9 @@ function devUAS(model: ScoringModel, dev: DevSet, surfaceFilter?: SurfaceFilter)
 
 export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: number): FitResult {
   const { options, indexer } = prepared
-  const { features, decoder, surfaceFilter } = options
+  const { features, surfaceFilter } = options
   const weights = new AveragedWeights(indexer.size())
-  const isRanking = decoder === 'ranking'
-  const sentenceCount = isRanking ? prepared.ranking.length : prepared.binary.length
-  const order = Array.from({ length: sentenceCount }, (_, i) => i)
+  const order = prepared.binary.map((_, i) => i)
   const rng = seed !== undefined ? mulberry32(seed) : Math.random
 
   let bestEpoch = -1
@@ -493,38 +437,19 @@ export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: numb
   for (let epoch = 0; epoch < options.epochs; epoch++) {
     shuffle(order, rng)
     for (const si of order) {
-      if (isRanking) {
-        for (const ex of prepared.ranking[si]!) {
-          weights.step++
-          let predicted = 0
-          let bestScore = Number.NEGATIVE_INFINITY
-          for (let c = 0; c < ex.candidates.length; c++) {
-            const s = weights.score(ex.candidates[c]!)
-            if (s > bestScore) {
-              bestScore = s
-              predicted = c
-            }
-          }
-          if (predicted !== ex.gold) {
-            weights.update(ex.candidates[ex.gold]!, 1)
-            weights.update(ex.candidates[predicted]!, -1)
-          }
-        }
-      } else {
-        for (const ex of prepared.binary[si]!) {
-          weights.step++
-          const y = ex.label ? 1 : -1
-          const predicted = weights.score(ex.ids) > 0 ? 1 : -1
-          if (predicted !== y) {
-            weights.updateBias(y)
-            weights.update(ex.ids, y)
-          }
+      for (const ex of prepared.binary[si]!) {
+        weights.step++
+        const y = ex.label ? 1 : -1
+        const predicted = weights.score(ex.ids) > 0 ? 1 : -1
+        if (predicted !== y) {
+          weights.updateBias(y)
+          weights.update(ex.ids, y)
         }
       }
     }
 
     const snapshot = weights.averaged()
-    const uas = devUAS(snapshotModel(snapshot, indexer, features, decoder), dev, surfaceFilter)
+    const uas = devUAS(snapshotModel(snapshot, indexer, features), dev, surfaceFilter)
     if (uas > bestDevUAS) {
       bestDevUAS = uas
       bestEpoch = epoch
@@ -545,7 +470,7 @@ export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: numb
         table[i] = Math.max(-127, Math.min(127, Math.round(best.weights[i]! / scale)))
       }
       const quantized: Snapshot = { bias: best.bias, weights: Float64Array.from(table) }
-      const uas = devUAS(snapshotModel(quantized, indexer, features, decoder, scale), dev, surfaceFilter)
+      const uas = devUAS(snapshotModel(quantized, indexer, features, scale), dev, surfaceFilter)
       if (chosen === undefined || uas > chosen.uas) chosen = { uas, table, scale }
     }
     if (chosen === undefined) throw new Error('the trained model has no non-zero weight')
@@ -555,7 +480,6 @@ export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: numb
       scale: chosen.scale,
       table: chosen.table,
       features,
-      decoder,
     }
     return {
       hashed,
@@ -576,7 +500,7 @@ export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: numb
   let pruneThreshold = 0
   let prunedDevUAS = bestDevUAS
   for (const threshold of PRUNE_THRESHOLD_CANDIDATES) {
-    const uas = devUAS(snapshotModel(prune(threshold), indexer, features, decoder), dev, surfaceFilter)
+    const uas = devUAS(snapshotModel(prune(threshold), indexer, features), dev, surfaceFilter)
     if (bestDevUAS - uas <= PRUNE_UAS_TOLERANCE) {
       pruneThreshold = threshold
       prunedDevUAS = uas
@@ -586,7 +510,6 @@ export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: numb
   const record = (indexer as ExactIndexer).toRecord(rounded)
   const linear: LinearModelData = { bias: Math.round(best.bias * 1000) / 1000, weights: record }
   if (Object.keys(features).length > 0) linear.features = features
-  if (decoder !== 'shift-reduce') linear.decoder = decoder
   return {
     linear,
     bestEpoch,
@@ -610,10 +533,8 @@ export interface TrainOptions {
    * 対象外)。
    */
   trainGoldOverride?: Bunsetsu[][]
-  /** 追加の素性グループ(既定はすべて off = 従来の素性)。 */
+  /** 追加の素性(既定はすべて off = 従来の素性)。 */
   features?: FeatureOptions
-  /** デコーダ(既定は 'shift-reduce')。'ranking' は構造化パーセプトロンで学習する。 */
-  decoder?: DecoderKind
   /** 指定すると 2^hashBits の表にハッシュした空間で学習し、Int8 量子化したバイナリを書き出す。 */
   hashBits?: number
 }

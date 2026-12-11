@@ -66,7 +66,6 @@ function leadingPunctType(bunsetsu: Bunsetsu): string {
 export class PartialTree {
   private readonly particles = new Map<number, Set<string>>()
   private readonly counts = new Map<number, number>()
-  private readonly heads = new Map<number, number>()
 
   record(bunsetsu: readonly Bunsetsu[], depIndex: number, headIndex: number): void {
     const dep = bunsetsu[depIndex]
@@ -76,7 +75,6 @@ export class PartialTree {
     set.add(particle)
     this.particles.set(headIndex, set)
     this.counts.set(headIndex, (this.counts.get(headIndex) ?? 0) + 1)
-    this.heads.set(depIndex, headIndex)
   }
 
   hasParticle(headIndex: number, particle: string): boolean {
@@ -85,11 +83,6 @@ export class PartialTree {
 
   countBucket(headIndex: number): '0' | '1' | '2+' {
     return countBucket(this.counts.get(headIndex) ?? 0)
-  }
-
-  /** すでに決まっている係り先。未決定なら undefined (シフトリデュースでは候補の係り先は常に未決定)。 */
-  headOf(index: number): number | undefined {
-    return this.heads.get(index)
   }
 }
 
@@ -108,18 +101,12 @@ function countBucket(c: number): '0' | '1' | '2+' {
 export type SurfaceFilter = (raw: string) => string
 
 /**
- * 追加の素性グループ(issue #4)。すべて既定は off で、off のとき extractFeatures の出力は
+ * 追加の素性(issue #4)。すべて既定は off で、off のとき extractFeatures の出力は
  * 従来と同一。モデルは学習時の設定を `features` として保持し、推論は同じ設定で抽出する。
  */
 export interface FeatureOptions {
-  /** 係り元と候補の間にある文節: 用言で終わるものの数、係り元と同じ助詞を持つものの数(0, 1, 2+)。 */
-  between?: boolean
-  /** 主辞・語尾の basic_form と、主辞の pos_detail_1。 */
-  lexical?: boolean
-  /** 候補の右で次に係り先になり得る文節の品詞・助詞・語尾活用形と、候補が読点で終わるか。 */
+  /** 候補の右隣の文節(次に係り先になり得る文節)の品詞・助詞・語尾活用形と、候補が読点で終わるか。 */
   nextCandidate?: boolean
-  /** 係り元語尾×候補主辞品詞×距離、係り元助詞×候補語尾活用形、係り元主辞品詞×候補主辞 basic_form。 */
-  conjunctions?: boolean
   /** 一次素性のすべての対(CaboCha / Lindera と同じ)。 */
   allPairs?: boolean
 }
@@ -133,17 +120,6 @@ export interface FeatureParts {
 /** 一次素性の対のキー。文字列キーのモデルと学習の書き出しが共用する。 */
 export function pairKey(a: string, b: string): string {
   return `${a}&${b}`
-}
-
-const PREDICATE_POS = new Set(['動詞', '形容詞', '助動詞'])
-
-/** 非活用語は表層形と同じ扱い(頻度フィルタを通す)、活用語は basic_form をそのまま使う。 */
-function baseForm(token: KuromojiToken, surf: SurfaceFilter): string {
-  const base = token.basic_form
-  if (base === undefined || base === '*' || base === token.surface_form) {
-    return surf(token.surface_form)
-  }
-  return base
 }
 
 /**
@@ -218,51 +194,14 @@ export function extractFeatureParts(
     first.push(`head_has_${p}=${partialTree.hasParticle(headIndex, p)}`)
   }
 
-  if (options.between) {
-    let predicates = 0
-    let sameParticle = 0
-    for (let k = depIndex + 1; k < headIndex; k++) {
-      const b = bunsetsu[k]
-      if (b === undefined) continue
-      if (PREDICATE_POS.has(tailToken(b).pos)) predicates++
-      if (depParticle !== 'NONE' && particleSurface(b) === depParticle) sameParticle++
-    }
-    first.push(
-      `between_predicate=${countBucket(predicates)}`,
-      `between_same_particle=${depParticle === 'NONE' ? 'NA' : countBucket(sameParticle)}`,
-    )
-  }
-
-  if (options.lexical) {
-    first.push(
-      `dep_base=${baseForm(depHead, surf)}`,
-      `dep_tail_base=${baseForm(depTail, surf)}`,
-      `head_base=${baseForm(headHead, surf)}`,
-      `head_tail_base=${baseForm(headTail, surf)}`,
-      `dep_pos1=${depHead.pos_detail_1}`,
-      `head_pos1=${headHead.pos_detail_1}`,
-    )
-  }
-
   if (options.nextCandidate) {
-    // 候補の係り先が既に決まっていれば(候補ランキング)それが次の候補、未決定なら
-    // (シフトリデュース)右隣の文節。
-    const nextIndex = partialTree.headOf(headIndex) ?? headIndex + 1
-    const nc = bunsetsu[nextIndex]
+    // シフトリデュースでは候補の係り先は未決定なので、次の候補は右隣の文節。
+    const nc = next
     first.push(
       `next_cand_pos=${nc ? headToken(nc).pos : 'NONE'}`,
       `next_cand_particle=${nc ? particleSurface(nc) : 'NONE'}`,
       `next_cand_tail_conj=${nc ? tailToken(nc).conjugated_form : 'NONE'}`,
       `head_comma=${trailingPunctType(head) === '読点'}`,
-    )
-  }
-
-  if (options.conjunctions) {
-    const depEnding = depParticle !== 'NONE' ? depParticle : `conj:${depTail.conjugated_form}`
-    conj.push(
-      `dep_ending_x_head_pos_x_distance=${depEnding}|${headHead.pos}|${distance}`,
-      `dep_particle_x_head_tail_conj=${depParticle}|${headTail.conjugated_form}`,
-      `dep_pos_x_head_base=${depHead.pos}|${baseForm(headHead, surf)}`,
     )
   }
 

@@ -2,7 +2,7 @@ import { tokenize } from 'kuromojin'
 import { describe, expect, it } from 'vitest'
 import { chunk } from '../src/chunker.js'
 import { extractFeatureParts, extractFeatures, pairKey, PartialTree } from '../src/features.js'
-import { decodeHeads, loadParser, parseWithModel, type Confidence } from '../src/inference.js'
+import { loadParser, type Confidence } from '../src/inference.js'
 import {
   createModel,
   decodeHashedModel,
@@ -15,7 +15,6 @@ import {
   LinearModel,
   pairHash,
 } from '../src/model.js'
-import { validateParse } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
 
 async function bunsetsuOf(text: string): Promise<Bunsetsu[]> {
@@ -51,7 +50,7 @@ describe('LinearModel', () => {
   it('scores feature parts like the flat feature list, pairs included', async () => {
     const b = await bunsetsuOf('太郎は本を読んだ。')
     const tree = new PartialTree()
-    const options = { allPairs: true, lexical: true }
+    const options = { allPairs: true, nextCandidate: true }
     const parts = extractFeatureParts(b, 0, 1, tree, undefined, options)
     const flat = extractFeatures(b, 0, 1, tree, undefined, options)
     const weights: Record<string, number> = {}
@@ -107,7 +106,6 @@ describe('HashedModel', () => {
       table: randomTable(8, 11),
       calibration: { a: -1, b: 0.5 },
       features: { allPairs: true },
-      decoder: 'shift-reduce',
     }
     const fromBinary = decodeHashedModel(encodeHashedModel(data))
     expect(fromBinary).toEqual(data)
@@ -128,30 +126,3 @@ describe('HashedModel', () => {
   })
 })
 
-describe('a model trained for the ranking decoder', () => {
-  it('is decoded by candidate ranking, with a confidence for every non-root bunsetsu', async () => {
-    const b = await bunsetsuOf('太郎は花子が読んだ本を次郎に渡した。')
-    const last = b.length - 1
-    // one weight: prefer the sentence-final candidate
-    const model = new LinearModel({
-      bias: 0,
-      weights: { 'head_is_final=true': 2 },
-      decoder: 'ranking',
-      calibration: { a: -1, b: 0 },
-    })
-    expect(decodeHeads(b, model)).toEqual([...b.slice(0, last).map(() => last), null])
-
-    const parsed = parseWithModel(b, model, true) as Array<Bunsetsu & { confidence: Confidence | null }>
-    expect(validateParse(parsed)).toBe(true)
-    expect(parsed[last]!.confidence).toBeNull()
-    for (const p of parsed.slice(0, last)) {
-      expect(p.confidence).not.toBeNull()
-      expect(Number.isFinite(p.confidence!.score)).toBe(true)
-      expect(Number.isFinite(p.confidence!.probability)).toBe(true)
-    }
-    // the second-to-last bunsetsu has one candidate: no decision was made
-    expect(parsed[last - 1]!.confidence!.forced).toBe(true)
-    // the others chose between candidates: the score is the margin to the runner-up
-    expect(parsed[0]!.confidence).toMatchObject({ forced: false, score: 2 })
-  })
-})

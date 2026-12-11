@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { FeatureOptions } from '../src/features.js'
 import { decodeHeads } from '../src/inference.js'
-import { type DecoderKind, HashedModel, LinearModel, type ScoringModel } from '../src/model.js'
+import { HashedModel, LinearModel, type ScoringModel } from '../src/model.js'
 import { validateParse } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
 import { buildFrequencyFilter } from './surface-filter.js'
@@ -17,23 +17,22 @@ import {
 } from './train.js'
 
 /**
- * Ablation for issue #4: feature groups, the candidate-ranking decoder, and feature hashing.
+ * Ablation for issue #4: next-candidate features, pair features, and feature hashing.
  *
- *   npx tsx train/ablation-features.ts baseline between lexical next conj groups pairs \
- *     ranking ranking+groups hash16 hash18 ...
+ *   npx tsx train/ablation-features.ts baseline next pairs pairs+next pairs+next+hash18
  *
  * A configuration is a list of parts joined by "+":
- *   between, lexical, next, conj   one feature group
- *   groups                         the four groups together
- *   pairs                          every pair of first-order features
- *   ranking                        candidate-ranking decoder (structured perceptron)
- *   hash<bits>                     train in a 2^bits hashed space, Int8 weights
- *   baseline                       nothing (the shipped configuration)
+ *   next          the next-candidate features
+ *   pairs         every pair of first-order features
+ *   hash<bits>    train in a 2^bits hashed space, Int8 weights
+ *   baseline      nothing (the features of 0.2.0, string-keyed JSON)
  *
  * Every run uses the production settings otherwise (20 epochs, surface threshold k=3) and
  * seeds 1, 2, 3. UAS is on gold bunsetsu boundaries, decoded the way `npm run bench` decodes
  * (the written model, no surface filter). Choices are made on GSD dev; test and PUD are
  * printed for the record only. Set ABLATION_OUT to append one JSON line per configuration.
+ * The dropped parts of the experiment (between, lexical, conjunctions, candidate ranking)
+ * are on branch issue-4-dropped-experiments.
  */
 const SEEDS = [1, 2, 3]
 const SURFACE_THRESHOLD_K = 3
@@ -42,31 +41,20 @@ const EPOCHS = 20
 interface Config {
   name: string
   features: FeatureOptions
-  decoder: DecoderKind
   hashBits?: number
 }
 
 export function parseConfig(name: string): Config {
   const features: FeatureOptions = {}
-  let decoder: DecoderKind = 'shift-reduce'
   let hashBits: number | undefined
   for (const part of name.split('+')) {
     if (part === 'baseline') continue
-    else if (part === 'between') features.between = true
-    else if (part === 'lexical') features.lexical = true
     else if (part === 'next') features.nextCandidate = true
-    else if (part === 'conj') features.conjunctions = true
     else if (part === 'pairs') features.allPairs = true
-    else if (part === 'groups') {
-      features.between = true
-      features.lexical = true
-      features.nextCandidate = true
-      features.conjunctions = true
-    } else if (part === 'ranking') decoder = 'ranking'
     else if (/^hash\d+$/.test(part)) hashBits = Number(part.slice(4))
     else throw new Error(`unknown configuration part "${part}" in "${name}"`)
   }
-  return { name, features, decoder, hashBits }
+  return { name, features, hashBits }
 }
 
 function uasOf(model: ScoringModel, set: DevSet): number {
@@ -118,7 +106,6 @@ async function main(): Promise<void> {
       epochs: EPOCHS,
       surfaceFilter,
       features: config.features,
-      decoder: config.decoder,
       hashBits: config.hashBits,
     })
     const runs: Array<{

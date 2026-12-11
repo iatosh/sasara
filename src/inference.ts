@@ -1,7 +1,7 @@
 import { tokenize } from 'kuromojin'
 import { chunk } from './chunker.js'
 import { extractFeatureParts, PartialTree, type SurfaceFilter } from './features.js'
-import { decodeRanking, runShiftReduce } from './parser.js'
+import { runShiftReduce } from './parser.js'
 import { createModel, loadModelFile, type ModelInput, type ScoringModel } from './model.js'
 import type { Bunsetsu, KuromojiToken } from './types.js'
 
@@ -29,7 +29,7 @@ export interface Confidence {
 }
 
 /**
- * モデルが学習時に使ったデコーダと素性グループで係り先を決める。学習中の dev 評価・
+ * モデルが学習時に使った素性設定で係り先を決める。学習中の dev 評価・
  * 評価スクリプト・parse() のすべてがこの関数(または confidence 付きの下の関数)を通る。
  */
 export function decodeHeads(
@@ -41,7 +41,6 @@ export function decodeHeads(
   const score = (dep: number, head: number): number =>
     model.score(extractFeatureParts(bunsetsu, dep, head, partialTree, surfaceFilter, model.features))
   const record = (dep: number, head: number): void => partialTree.record(bunsetsu, dep, head)
-  if (model.decoder === 'ranking') return decodeRanking(bunsetsu.length, score, record)
   return runShiftReduce(bunsetsu.length, (dep, head) => score(dep, head) > 0, record)
 }
 
@@ -53,17 +52,6 @@ function decodeWithConfidence(
   const confidences: Array<Confidence | null> = new Array(bunsetsu.length).fill(null)
   const score = (dep: number, head: number): number =>
     model.score(extractFeatureParts(bunsetsu, dep, head, partialTree, undefined, model.features))
-
-  if (model.decoder === 'ranking') {
-    const heads = decodeRanking(bunsetsu.length, score, (dep, head, margin) => {
-      // 候補が1つしかない(直後が根)場合は比較対象が無く、分類器の判定を経ていない。
-      const forced = margin === Number.POSITIVE_INFINITY
-      const s = forced ? 0 : margin
-      confidences[dep] = { score: s, probability: model.probability(s), forced }
-      partialTree.record(bunsetsu, dep, head)
-    })
-    return { heads, confidences }
-  }
 
   const heads = runShiftReduce(
     bunsetsu.length,

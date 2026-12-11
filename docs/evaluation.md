@@ -93,7 +93,7 @@ The diagram is regenerated with `npx tsx train/generate-reliability-svg.ts`.
 
 ## Experiments on features, decoder, and weight storage (#4)
 
-Reproduce with `npx tsx train/ablation-features.ts <configuration>...`. Each configuration was trained with seeds 1, 2, and 3 and compared by the mean and range of UAS on GSD dev (gold bunsetsu boundaries). Decisions used dev only. The numbers are on the gold data from before #14.
+Reproduce with `npx tsx train/ablation-features.ts <configuration>...`. Each configuration was trained with seeds 1, 2, and 3 and compared by the mean and range of UAS on GSD dev (gold bunsetsu boundaries). Decisions used dev only. The script on `main` runs the adopted parts (`next`, `pairs`, `hash<bits>`); the dropped configurations are reproducible on branch `issue-4-dropped-experiments`. The numbers are on the gold data from before #14.
 
 | Configuration | GSD dev UAS, mean [min–max] | Non-zero weights | Model bytes |
 |---|---|---|---|
