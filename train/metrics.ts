@@ -1,8 +1,3 @@
-/**
- * AUROC (area under the ROC curve) via the Mann-Whitney U statistic, tie-corrected
- * with average ranks. `positive` marks the class expected to have higher `score`.
- * Returns NaN if either class is empty (AUROC undefined).
- */
 export function auroc(items: readonly { score: number; positive: boolean }[]): number {
   const nPos = items.filter((i) => i.positive).length
   const nNeg = items.length - nPos
@@ -14,7 +9,7 @@ export function auroc(items: readonly { score: number; positive: boolean }[]): n
   while (i < sorted.length) {
     let j = i
     while (j < sorted.length && sorted[j]!.score === sorted[i]!.score) j++
-    const avgRank = (i + 1 + j) / 2 // 1-based average rank across the tie group [i, j)
+    const avgRank = (i + 1 + j) / 2
     for (let k = i; k < j; k++) ranks[k] = avgRank
     i = j
   }

@@ -29,7 +29,6 @@ export interface BenchDataset {
 export interface BenchResult {
   datasets: BenchDataset[]
   model: { bytes: number; gzipBytes: number }
-  /** Sentences per second. Comparable only between runs on the same machine. */
   speed: { dataset: string; runs: number; parseOnly: number; endToEnd: number }
   environment: { node: string; cpu: string }
 }
@@ -85,7 +84,6 @@ export async function runBench(modelPath: string, dataDir: string): Promise<Benc
   }
 }
 
-/** Formats a difference with an explicit sign; a difference that rounds to zero prints as ±. */
 function signed(delta: number, digits: number, suffix = ''): string {
   const magnitude = Math.abs(delta).toLocaleString('en-US', {
     minimumFractionDigits: digits,
@@ -115,10 +113,6 @@ function describeEnvironment(env: BenchResult['environment']): string {
   return `${env.cpu}, Node.js ${env.node}`
 }
 
-/**
- * Markdown tables for a pull request or an issue. With a baseline, each cell also shows the
- * signed difference from it: points for accuracy, bytes for size, percent for speed.
- */
 export function formatMarkdown(result: BenchResult, baseline?: BenchResult): string {
   const lines: string[] = [
     '| Dataset | Sentences (used / in file) | UAS | Boundary P | Boundary R | Boundary F1 | End-to-end P | End-to-end R | End-to-end F1 |',
@@ -141,7 +135,6 @@ export function formatMarkdown(result: BenchResult, baseline?: BenchResult): str
     )
   }
 
-  // Speed depends on the machine, so its difference is shown only against the same CPU.
   const sameMachine = baseline !== undefined && baseline.environment.cpu === result.environment.cpu
   const speedBase = sameMachine ? baseline.speed : undefined
   lines.push(

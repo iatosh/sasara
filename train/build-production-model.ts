@@ -10,13 +10,6 @@ import { evaluate } from './evaluate.js'
 import { buildFrequencyFilter } from './surface-filter.js'
 import { loadAlignedGold, train } from './train.js'
 
-/**
- * Production retrain, order matters (per T8 spec):
- *   1. train with the k=3 surface-frequency threshold (T5/T6 finding: no measurable
- *      accuracy cost, ~47% smaller model) and a fixed, documented seed
- *   2. fit Platt calibration on *that* trained model's dev-set arc outputs
- *   3. bake the fitted (a, b) into the same model.json as `calibration`
- */
 const SEED = 1
 const SURFACE_THRESHOLD_K = 3
 /**

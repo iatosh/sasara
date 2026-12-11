@@ -35,9 +35,6 @@ describe('deriveOracleExamples', () => {
   })
 
   it('flags inconsistency when gold violates right-attachment/projectivity', () => {
-    // bunsetsu 1 depends "backward" on bunsetsu 0 - not reachable by the
-    // forward-only shift-reduce process, so the reconstructed tree must
-    // disagree with gold and consistent must be false.
     const gold = fakeGold([2, 0, null])
     const { consistent } = deriveOracleExamples(gold)
     expect(consistent).toBe(false)

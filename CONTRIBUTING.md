@@ -19,7 +19,7 @@ Use the issue forms. Links to design documents are full URLs to `main`.
 
 ## Branches and pull requests
 
-- One Task = one branch = one pull request. Branch name: `issue-<number>-<slug>`.
+- One Task = one branch = one pull request. Branch name: `issue-<number>-<slug>`. A tool that opens pull requests may put its own prefix in front (`pullfrog/issue-<number>-<slug>`); the check looks only at how the name ends.
 - Branch from `main` only, never from a branch that is not merged yet; starting a Task only once its blockers are closed makes this the normal case.
 - Features have no branch: each Task branches from `main` and merges into `main`.
 - The pull request title is a Conventional Commit summary; it becomes the commit on `main`.

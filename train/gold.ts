@@ -27,8 +27,7 @@ interface ConlluToken {
 }
 
 function isRealTokenId(idField: string): boolean {
-  // multiword tokens ("1-2") and empty nodes ("3.1") are not part of the
-  // primary token sequence and carry no BunsetuBILabel of their own.
+  // CoNLL-U: multiword tokens ("1-2") and empty nodes ("3.1") are not part of the primary token sequence.
   return /^\d+$/.test(idField)
 }
 
@@ -76,7 +75,6 @@ function parseTokens(lines: string[], sentText: string): ConlluToken[] {
   return tokens
 }
 
-/** トークン列を文字オフセット付きで元テキストに割り付ける。 */
 function locateTokens(
   text: string,
   tokens: ConlluToken[],
@@ -206,13 +204,6 @@ export function parseConlluGold(source: string): GoldSentence[] {
       const bunsetsu = deriveBunsetsu(located)
       sentences.push({ text, bunsetsu })
     } catch (err) {
-      // Some UD annotations (e.g. UD_Japanese-PUD) occasionally violate the
-      // bunsetsu-as-single-subtree invariant GSD always respects. Skip the
-      // sentence rather than aborting the whole file, matching align.ts's
-      // best-effort discard-and-continue behavior. Missing BunsetuBILabel
-      // (parseTokens) and text/offset mismatches (locateTokens) stay hard
-      // failures - those indicate a dataset-wide annotation gap, not a
-      // per-sentence structural anomaly.
       console.warn(`skipping malformed sentence "${text}": ${(err as Error).message}`)
     }
   }

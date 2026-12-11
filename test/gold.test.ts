@@ -75,9 +75,6 @@ describe('parseConlluGold', () => {
 
   it('skips (does not throw on) a sentence whose bunsetsu violates the single-subtree invariant, keeping other sentences', () => {
     const conllu = [
-      // bunsetsu [1,2] has two exit tokens (both head outside the group) -
-      // violates "exactly one exit token per bunsetsu". Some UD annotations
-      // (e.g. UD_Japanese-PUD) hit this occasionally; GSD never does.
       '# text = 猫が寝る。',
       '1\t猫\t猫\tNOUN\t名詞-普通名詞-一般\t_\t3\tnsubj\t_\tBunsetuBILabel=B|SpaceAfter=No',
       '2\tが\tが\tADP\t助詞-格助詞\t_\t3\tcase\t_\tBunsetuBILabel=I|SpaceAfter=No',

@@ -11,9 +11,9 @@ describe('fitPlatt', () => {
     const scores: number[] = []
     const labels: boolean[] = []
     for (let i = 0; i < 50; i++) {
-      scores.push(0.5) // low score -> should predict low P(correct)
+      scores.push(0.5)
       labels.push(false)
-      scores.push(20) // high score -> should predict high P(correct)
+      scores.push(20)
       labels.push(true)
     }
     const cal = fitPlatt(scores, labels)
@@ -47,7 +47,6 @@ describe('brierScore', () => {
 
 describe('reliabilityBins', () => {
   it('buckets predictions into equal-width bins and reports actual vs predicted rate', () => {
-    // 3 predictions near p=0.9, all correct -> should land in the [0.9,1.0) bin with actualRate=1
     const bins = reliabilityBins([0.91, 0.92, 0.95], [true, true, true], 10)
     const topBin = bins[9]!
     expect(topBin.count).toBe(3)
