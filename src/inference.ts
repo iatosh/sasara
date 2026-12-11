@@ -1,5 +1,6 @@
 import { tokenize } from 'kuromojin'
 import { chunk } from './chunker.js'
+import { chunkWithModel } from './chunker-model.js'
 import { extractFeatures, PartialTree } from './features.js'
 import { runShiftReduce } from './parser.js'
 import { LinearModel, type LinearModelData } from './model.js'
@@ -75,6 +76,11 @@ export interface ParserOptions {
    */
   model?: LinearModelData
   confidence?: boolean
+  /**
+   * 文節の分け方。'model' はモデルに同梱された境界分類器（モデルに無ければルール）、
+   * 'rules' は常にルールベースの chunk()。既定は 'model'。
+   */
+  chunker?: 'model' | 'rules'
   /** kuromoji 辞書ファイルの場所（ブラウザ環境等、Node のデフォルト探索が使えない
    *  場合に指定する）。kuromojin の tokenize() にそのまま渡す。 */
   dicPath?: string
@@ -108,9 +114,11 @@ export async function loadParser(options: ParserOptions = {}): Promise<Parser> {
       ? await LinearModel.load(options.modelPath)
       : await loadDefaultModel()
   const defaultConfidence = options.confidence ?? false
+  const chunkerWeights = options.chunker === 'rules' ? undefined : model.data.chunker
+  const chunkerModel = chunkerWeights ? new LinearModel(chunkerWeights) : undefined
 
   const parseSync: Parser['parseSync'] = (tokens, confidence) => {
-    const bunsetsu = chunk([...tokens])
+    const bunsetsu = chunkerModel ? chunkWithModel([...tokens], chunkerModel) : chunk([...tokens])
     return parseWithModel(bunsetsu, model, confidence ?? defaultConfidence)
   }
 

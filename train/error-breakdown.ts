@@ -1,13 +1,13 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { chunk } from '../src/chunker.js'
 import { headToken, tailToken } from '../src/features.js'
 import { parseWithModel, type Confidence } from '../src/inference.js'
 import { LinearModel } from '../src/model.js'
 import type { Bunsetsu, KuromojiToken } from '../src/types.js'
 import { alignedToBunsetsu } from './align.js'
 import { loadGoldCorpus } from './corpus.js'
+import { modelChunker } from './evaluate.js'
 
 /**
  * Where the errors are, on GSD dev: attachment errors on gold boundaries by the type of the
@@ -327,6 +327,7 @@ export interface ErrorBreakdown {
 export async function errorBreakdown(conlluPath: string, modelPath: string): Promise<ErrorBreakdown> {
   const model = await LinearModel.load(modelPath)
   const { sentences: aligned, stats } = await loadGoldCorpus(conlluPath)
+  const chunker = modelChunker(model)
 
   const records: AttachmentRecord[] = []
   const errors: BoundaryError[] = []
@@ -336,7 +337,7 @@ export async function errorBreakdown(conlluPath: string, modelPath: string): Pro
     const predicted = parseWithModel(alignedToBunsetsu(sentence, 'none'), model, true)
     records.push(...attachmentRecords(gold, predicted))
 
-    const predictedSizes = chunk(sentence.tokens).map((b) => b.tokens.length)
+    const predictedSizes = chunker(sentence.tokens).map((b) => b.tokens.length)
     const goldSizes = sentence.bunsetsu.map((b) => b.tokens.length)
     const sentenceErrors = boundaryErrors(sentence.tokens, predictedSizes, goldSizes)
     errors.push(...sentenceErrors)

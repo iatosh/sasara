@@ -2,10 +2,11 @@ import { tokenize } from 'kuromojin'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chunk } from '../src/chunker.js'
+import { chunkWithModel } from '../src/chunker-model.js'
 import { loadParser, parseWithModel } from '../src/inference.js'
 import { LinearModel } from '../src/model.js'
 import { parseRuleBased } from '../src/parser.js'
-import type { Bunsetsu } from '../src/types.js'
+import type { Bunsetsu, KuromojiToken } from '../src/types.js'
 import { type AlignedSentence, alignedToBunsetsu } from './align.js'
 import { loadGoldCorpus } from './corpus.js'
 import { computeUAS, decodeShiftReduce } from './train.js'
@@ -100,14 +101,23 @@ export function countEndToEnd(
   return { correct, predicted: predictedCount, gold: goldHeadKey.size }
 }
 
+/** loadParser() が使うのと同じチャンカー。 */
+export function modelChunker(model: LinearModel): Chunker {
+  const weights = model.data.chunker
+  if (weights === undefined) return chunk
+  const chunkerModel = new LinearModel(weights)
+  return (tokens) => chunkWithModel(tokens, chunkerModel)
+}
+
 async function scoreEndToEnd(
   golds: readonly AlignedSentence[],
   model: LinearModel,
+  chunker: Chunker,
 ): Promise<EndToEndReport> {
   const total: EndToEndCounts = { correct: 0, predicted: 0, gold: 0 }
   for (const gold of golds) {
     const tokens = await tokenize(gold.text)
-    const parsed = parseWithModel(chunk([...tokens]), model)
+    const parsed = parseWithModel(chunker([...tokens]), model)
     const counts = countEndToEnd(
       bunsetsuSpans(parsed),
       bunsetsuSpans(alignedToBunsetsu(gold, 'gold')),
@@ -158,7 +168,11 @@ export interface EvaluateReport {
   speed?: SpeedReport
 }
 
+/** 形態素列を文節に分ける関数。chunk() と同じ形。 */
+export type Chunker = (tokens: readonly KuromojiToken[]) => Bunsetsu[]
+
 export interface EvaluateOptions {
+  chunker?: Chunker
   speedRuns?: number
 }
 
@@ -231,6 +245,7 @@ export async function evaluate(
   options: EvaluateOptions = {},
 ): Promise<EvaluateReport> {
   const model = await LinearModel.load(modelPath)
+  const chunker = options.chunker ?? modelChunker(model)
   const { sentences: aligned, stats } = await loadGoldCorpus(conlluPath)
 
   const goldBunsetsuList: Bunsetsu[][] = []
@@ -249,7 +264,7 @@ export async function evaluate(
 
     baselinePredicted.push(parseRuleBased(blank).map((b) => b.head))
 
-    const predictedChunks = chunk(sentence.tokens)
+    const predictedChunks = chunker(sentence.tokens)
     accumulateBoundaryCounts(
       boundaryCounts,
       predictedChunks.map((b) => b.tokens.length),
@@ -262,7 +277,7 @@ export async function evaluate(
   const baselineUAS = computeUAS(baselinePredicted, goldHeads)
   const { precision, recall, f1 } = f1FromCounts(boundaryCounts)
 
-  const endToEnd = await scoreEndToEnd(aligned, model)
+  const endToEnd = await scoreEndToEnd(aligned, model, chunker)
 
   const speedRuns = options.speedRuns ?? 0
   const speed =

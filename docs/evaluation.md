@@ -6,7 +6,7 @@
 
 Trained on UD_Japanese-GSD (7,024 of its 7,050 training sentences), evaluated on the GSD test set (542 of 543 sentences) and on UD_Japanese-PUD (an out-of-domain parallel corpus of news and Wikipedia text; 993 of 1,000 sentences).
 
-Training and every score below read the same gold, converted from the treebank as described in [Gold conversion](#gold-conversion). The trained `model.json` is 833,948 bytes (174,944 bytes gzipped). Small weights are pruned as far as GSD dev UAS allows (a drop of at most 0.2 points), and further when that is needed to keep the file under 1 MB; this model needed the second step.
+Training and every score below read the same gold, converted from the treebank as described in [Gold conversion](#gold-conversion). The trained `model.json` is 945,993 bytes (216,144 bytes gzipped): the parser weights, and 112,034 bytes of chunker weights. Small parser weights are pruned as far as GSD dev UAS allows (a drop of at most 0.2 points), and further when that is needed to keep the parser weights under 1 MB; this model needed the second step.
 
 > [!NOTE]
 > Numbers published for 0.2.0 and earlier (GSD test UAS 83.31%, boundary F1 87.15%, end-to-end F1 42.83%) were measured on different sentences and against a different gold: sentences with a bunsetsu boundary inside a kuromoji token were left out of UAS and boundary F1 (507 of 543 on GSD test), and coordination pointed left, which the parser can never produce. They are not comparable with the numbers here. Measured on the gold used here, the 0.2.0 model scores 83.24% UAS and 43.74% end-to-end F1 on GSD test.
@@ -37,11 +37,11 @@ A sentence whose converted tree still breaks a constraint of the parser (a head 
 
 | Dataset | UAS (head accuracy, root excluded) | Bunsetsu boundary F1 |
 |---|---|---|
-| GSD test | **83.87%** | 87.02% (P=84.48% / R=89.72%) |
-| PUD (out-of-domain) | **83.04%** | 89.74% (P=86.28% / R=93.48%) |
+| GSD test | **83.87%** | 98.45% (P=98.29% / R=98.61%) |
+| PUD (out-of-domain) | **83.04%** | 98.89% (P=98.72% / R=99.07%) |
 
 > [!IMPORTANT]
-> UAS is measured against gold bunsetsu segmentation, i.e. it is the accuracy of the attachment parser alone. Boundary F1 is a separate metric for the chunker. End-to-end accuracy (automatic chunking followed by parsing) is lower than either number, since it compounds both error sources.
+> UAS is measured against gold bunsetsu segmentation, i.e. it is the accuracy of the attachment parser alone. Boundary F1 is a separate metric for the default chunker (see [Chunker](#chunker)). End-to-end accuracy (automatic chunking followed by parsing) is lower than either number, since it compounds both error sources.
 
 ### End-to-end accuracy
 
@@ -49,26 +49,45 @@ What a caller of `parse()` gets: the raw text is tokenized, chunked automaticall
 
 | Dataset | Sentences | Precision | Recall | F1 |
 |---|---|---|---|---|
-| GSD test | 542 | 43.13% | 45.80% | **44.43%** |
-| PUD (out-of-domain) | 993 | 44.59% | 48.31% | **46.38%** |
+| GSD test | 542 | 78.82% | 79.08% | **78.95%** |
+| PUD (out-of-domain) | 993 | 79.97% | 80.26% | **80.12%** |
 
 - A predicted dependency is correct when its dependent span and its head span both equal gold bunsetsu spans, and the gold dependent attaches to that gold head.
 - Precision is correct dependencies over predicted non-root bunsetsu; recall is correct dependencies over gold non-root bunsetsu.
 - Gold is the converted gold, on the same sentences as UAS and boundary F1.
 
-The number is far below UAS because one dependency needs two exactly matching spans: 70% of predicted bunsetsu on GSD test match a gold span exactly, and both ends match for 50% of predicted dependencies. Boundary F1 looks higher because it scores each boundary on its own.
+The number is below UAS because one dependency needs two exactly matching spans: 96% of predicted bunsetsu on GSD test match a gold span exactly, and both ends match for 93% of predicted dependencies. Boundary F1 looks higher because it scores each boundary on its own.
+
+## Chunker
+
+Two chunkers were compared on GSD dev (issue #2). The parser weights are the same in every row, so the end-to-end column shows what the chunker alone changes.
+
+| Chunker | Boundary F1 | End-to-end F1 | Added to the model |
+|---|---|---|---|
+| Rules of 0.2.0 (independent words start a bunsetsu) | 87.87% | 46.70% | 0 |
+| Rules (`chunk()`) | 97.94% | 78.07% | 0 |
+| Learned boundary classifier, seeds 1, 2, 3: mean [min-max] | 98.43% [98.41-98.45] | 78.69% [78.52-78.83] | 97,572 bytes [65,952-128,043] |
+| Learned boundary classifier with the rule decision as a feature: mean [min-max] | **98.63%** [98.61-98.67] | **79.69%** [79.47-79.87] | 78,154 bytes [56,892-112,034] |
+
+- **Rules** are the eight rules in [algorithm.md](./algorithm.md#chunking). They are deterministic and add nothing to the model. `npx tsx train/ablation-chunker.ts` prints what each rule contributes.
+- **The learned chunker** is an averaged perceptron that decides, for each token, whether it starts a bunsetsu. `npx tsx train/train-chunker.ts` trains it with three seeds and prints the comparison.
+- **The default is the learned chunker with the rule feature.** It beats the rules, and the classifier without the rule feature, by more than the range between seeds on both metrics, and the model stays under 1 MB. `loadParser()` and `parse()` use it whenever the model has a `chunker` key, which the bundled model does (seed 1: 112,034 bytes). `loadParser({ chunker: 'rules' })` chunks with the rules instead. The exported `chunk()` is always the rules.
+
+On the other datasets, which played no part in the choice:
+
+| Dataset | Rules: boundary F1 | Rules: end-to-end F1 | Default: boundary F1 | Default: end-to-end F1 |
+|---|---|---|---|---|
+| GSD test | 97.67% | 76.20% | 98.45% | 78.95% |
+| PUD (out-of-domain) | 98.24% | 78.03% | 98.89% | 80.12% |
 
 ## Speed
 
 | Stage | Throughput | Per sentence |
 |---|---|---|
-| `parse()` end-to-end (tokenize + chunk + decode) | **10,864 ± 600 sent/s** (250,354 tok/s) | 0.092 ms |
-| Attachment decoding only (`decodeShiftReduce`) | 48,043 ± 5,812 sent/s (1,105,477 tok/s) | 0.021 ms |
+| `parse()` end-to-end (tokenize + chunk + decode) | **10,574 ± 438 sent/s** (244,084 tok/s) | 0.095 ms |
+| Attachment decoding only (`decodeShiftReduce`) | 55,868 ± 1,973 sent/s (1,293,921 tok/s) | 0.018 ms |
 
-> [!NOTE]
-> These figures were taken while other jobs were running on the machine (load average about 9), so they are lower and noisier than the machine's idle speed. The figures for 0.2.0 (13,317 and 54,795 sent/s) were taken on an idle machine and on 507 sentences; the difference between the two says nothing about the model.
-
-Decoding accounts for roughly a quarter of end-to-end time; the rest is kuromoji's morphological analysis. Making the model heavier is therefore comparatively cheap in wall-clock terms.
+Decoding accounts for roughly a fifth of end-to-end time; the rest is kuromoji's morphological analysis and the boundary classifier. With the rule-based chunker of 0.2.0, measured in the same session with the two alternating, the end-to-end figure was 13,984 ± 222 sent/s (0.072 ms), so the classifier costs about 0.02 ms per sentence.
 
 Measurement conventions:
 
@@ -92,6 +111,7 @@ npm run bench -- --model path/to/model.json      # another model (default: model
 
 - One row each for GSD dev, GSD test, and PUD: the sentence counts (used / in the file; see [Gold conversion](#gold-conversion)), UAS, boundary precision, recall, and F1, and end-to-end precision, recall, and F1.
 - Below it, the model size raw and gzipped, and sentences per second for attachment decoding alone and end to end (the mean of 10 runs on GSD test, measured as in [Speed](#speed)), with the CPU and the Node.js version.
+- The boundary and end-to-end columns use the chunker `loadParser()` would use for that model: its `chunker` weights if it has them, the rules otherwise.
 - `bench/baseline.json` is the `--json` output for the `model/model.json` on `main`. With `--compare`, differences are in points for accuracy, bytes for size, and percent for speed.
 - Accuracy and size are deterministic. Speed is not: it can move by more than 10% between invocations on one machine, and its difference is left out when the baseline was measured on a different CPU.
 
@@ -99,7 +119,7 @@ Where the table is attached is in [CONTRIBUTING.md](../CONTRIBUTING.md#benchmark
 
 ## Error breakdown
 
-`npx tsx train/error-breakdown.ts` prints where the errors are on GSD dev: attachment errors on gold boundaries, and the chunker's wrong boundaries. It reads GSD dev only, because dev is where choices are made. `--model path/to/model.json` breaks down another model.
+`npx tsx train/error-breakdown.ts` prints where the errors are on GSD dev: attachment errors on gold boundaries, and the wrong boundaries of the [default chunker](#chunker). It reads GSD dev only, because dev is where choices are made. `--model path/to/model.json` breaks down another model.
 
 GSD dev: 506 sentences used of 507, after the [gold conversion](#gold-conversion). 3641 non-root bunsetsu, 584 attachment errors (UAS 83.96%). The totals are the GSD dev row of the [benchmark](#benchmark).
 
@@ -113,9 +133,9 @@ How a dependent is classified: by its last non-symbol token, taking the first cl
 What stands out:
 
 - **Attachment.** は alone is 14% of the errors (error rate 27.3%), and parallel structures have the highest error rate of any class (39.4%). を, に, と, の, and adnominal clauses are below 9%. The error rate is 7.2% when the gold head is the next bunsetsu and 27 to 41% beyond; at distance 6 or more, 83% of the errors attach too near. No gold head is to the left: the gold conversion leaves out the sentences the decoder cannot produce.
-- **Extra boundaries.** Half of them (273 of 559) are one pattern: a サ変 noun followed by する or できる, which gold keeps in one bunsetsu. The word after an opening bracket (69) and the word after a middle dot, another general symbol, or a space (48) follow.
-- **Missing boundaries.** 146 of 350 are a 非自立 noun (こと, もの, ため, …) that starts a bunsetsu in gold and never does in the chunker. An opening bracket glued to the preceding bunsetsu accounts for 64 more.
-- **Half-width punctuation.** kuromoji tags half-width `,` `!` `?` as 名詞-サ変接続, so the chunker treats them as nouns: 70 extra and 63 missing boundaries. These are the 名詞-サ変接続 rows whose examples show `,` or `!`. Such a bunsetsu is also classified by its comma, into "other".
+- **Extra boundaries.** 49 are left, with no dominant pattern. The largest group is a compound that starts with the 連用 form of a verb (取り調べ｜段階, 付きまとい｜行為), 9 in all.
+- **Missing boundaries.** 51 are left, most of them between two nouns that gold puts in different bunsetsu (全員｜起立して, 2度｜ワールドシリーズを).
+- **What the default chunker removed.** With the rules of 0.2.0 there were 559 extra and 350 missing boundaries: half of the extra ones were a サ変 noun followed by する, and the rest were mostly brackets, 非自立 nouns, and half-width punctuation that kuromoji tags as a noun. A bunsetsu that ends in a half-width comma is still classified by its comma, into "other".
 
 ### Attachment errors by class of the dependent
 
@@ -222,59 +242,59 @@ What stands out:
 | forced | 220 | 0 (0.00%) | 220 (100.00%) | 0 (0.00%) |
 | **total** | 584 | 251 (42.98%) | 333 (57.02%) | 0 (0.00%) |
 
-### Extra boundaries (559; the chunker splits where gold does not)
+### Extra boundaries (49; the chunker splits where gold does not)
 
-3291 boundaries are correct, 559 are extra, 350 are missing (precision 85.48%, recall 90.39%). `｜` marks the wrong boundary inside a gold bunsetsu.
+3590 boundaries are correct, 49 are extra, 51 are missing (precision 98.65%, recall 98.60%). `｜` marks the wrong boundary inside a gold bunsetsu.
 
 | # | Token before / token after | Count | Share | Examples |
 |---|---|---|---|---|
-| 1 | 名詞-サ変接続 / 動詞-自立 | 273 | 48.84% | 投与｜しつつ、、 連続｜して、 依存｜する。 |
-| 2 | 記号-括弧開 / 名詞-一般 | 31 | 5.55% | 「｜高台」を、 『｜マーベル1602』で、、 「｜自分は |
-| 3 | 記号-括弧開 / 名詞-固有名詞 | 23 | 4.11% | 「｜スティーブン・ストレンジ卿」は、 「｜松前稼」と、 「｜CS 5」シリーズの |
-| 4 | 助詞-係助詞 / 名詞-サ変接続 | 21 | 3.76% | 被告は｜,、 演芸では｜,、 顕進氏は｜, |
-| 5 | 助詞-格助詞 / 動詞-自立 | 18 | 3.22% | 参加することが｜できたので、、 紹介してもらうことが｜できました。、 伸ばすことに｜なるか |
-| 6 | 記号-一般 / 名詞-一般 | 15 | 2.68% | セントラル・｜リーグ審判員の、 インターナショナル・｜マネジメント・グループを、 インターナショナル・マネジメント・｜グループを |
-| 7 | 助詞-格助詞 / 名詞-サ変接続 | 12 | 2.15% | 一つに｜,、 錯覚を｜,、 養護教諭が｜, |
-| 8 | 記号-空白 / 名詞-固有名詞 | 12 | 2.15% | 「Web ｜Premium」に、 #1 ｜ポルシェが、 JUDY ｜AND MARYなど |
-| 9 | 記号-一般 / 名詞-固有名詞 | 11 | 1.97% | 元テニス選手ピート・｜サンプラスと、 アンドレ・｜アガシも、 京義・｜東海線とともに |
-| 10 | 助詞-接続助詞 / 名詞-サ変接続 | 11 | 1.97% | やめて｜!、 止めるどころか｜,、 載せきれませんでしたが｜, |
-| 11 | 助動詞 / 名詞-サ変接続 | 10 | 1.79% | 思わないような｜,、 決まりました｜!、 できます｜! |
-| 12 | 動詞-自立 / 名詞-サ変接続 | 9 | 1.61% | 付きまとい｜行為を、 異なり｜上下黒の、 し｜, |
-| 13 | 名詞-一般 / 動詞-自立 | 9 | 1.61% | イベント｜してるらしくて、 バイオリン弓毛｜替を、 憑｜いている |
-| 14 | 動詞-自立 / 名詞-一般 | 7 | 1.25% | 取り調べ｜段階では、 い｜なべ市、 早押し｜テーブルを |
-| 15 | 記号-括弧開 / 名詞-サ変接続 | 5 | 0.89% | “｜捜査当局の、 「｜補助金などの、 「｜成長していく |
-| 16 | 名詞-接尾 / 動詞-自立 | 5 | 0.89% | 特化｜している、 弱体化｜してしまう、 付番｜され、 |
-| 17 | 動詞-自立 / 動詞-自立 | 4 | 0.72% | 巻き｜起こりました。、 湧き｜上がってきたのも、 はね｜飛ばされる。 |
-| 18 | 接続詞 / 名詞-サ変接続 | 4 | 0.72% | まずは｜,、 一方｜,、 だから｜, |
-| 19 | 助詞-副助詞 / 動詞-自立 | 4 | 0.72% | ほど｜なくして、 きついかも｜しれないけど、、 強すぎるのかも｜知れない。 |
-| 20 | 助詞-係助詞 / 動詞-自立 | 4 | 0.72% | わけでは｜ありません。、 スキー場でも｜あって、 参加したにも｜かかわらず, |
+| 1 | 動詞-自立 / 名詞-一般 | 6 | 12.24% | 取り調べ｜段階では、 い｜なべ市、 早押し｜テーブルを |
+| 2 | 名詞-副詞可能 / 名詞-サ変接続 | 4 | 8.16% | 一部｜経営陣も、 直接｜干渉に、 一斉｜捜索する |
+| 3 | 動詞-自立 / 名詞-サ変接続 | 3 | 6.12% | 付きまとい｜行為を、 異なり｜上下黒の、 渦巻き｜カールに |
+| 4 | 副詞-一般 / 動詞-自立 | 3 | 6.12% | 早｜押しテーブルを、 早｜押しボタンの、 こじんまり｜した、 |
+| 5 | 助詞-格助詞 / 動詞-自立 | 3 | 6.12% | 得ているに｜過ぎず、、 洗脳されているに｜過ぎないと、 長きに｜亘って |
+| 6 | 名詞-サ変接続 / 形容詞-自立 | 2 | 4.08% | 話｜やすかったです。、 慶｜良間を |
+| 7 | 動詞-自立 / 名詞-非自立 | 2 | 4.08% | 確認する｜うえでも、 なりつつある｜程 |
+| 8 | 助詞-副助詞 / 動詞-自立 | 2 | 4.08% | ほど｜なくして、 車載客船でも｜あった。 |
+| 9 | 助詞-格助詞 / 名詞-一般 | 1 | 2.04% | 情報を｜手に |
+| 10 | 助動詞 / 名詞-一般 | 1 | 2.04% | ぬ｜ーとぴあの |
+| 11 | 助詞-並立助詞 / 名詞-固有名詞 | 1 | 2.04% | ぬーと｜ぴあの |
+| 12 | 助詞-接続助詞 / 形容詞-非自立 | 1 | 2.04% | つぶれれば｜良いと |
+| 13 | 名詞-非自立 / 名詞-数 | 1 | 2.04% | 10回線以上｜299回線以下が |
+| 14 | 名詞-サ変接続 / 接頭詞-名詞接続 | 1 | 2.04% | 日本トンデモ｜本大賞は, |
+| 15 | 副詞-助詞類接続 / 名詞-一般 | 1 | 2.04% | ニコニコ｜生放送の |
+| 16 | 名詞-副詞可能 / 名詞-数 | 1 | 2.04% | 終日｜5割引。 |
+| 17 | 助詞-格助詞 / 名詞-副詞可能 | 1 | 2.04% | オートロックシステムを｜はじめ、 |
+| 18 | 名詞-サ変接続 / 動詞-自立 | 1 | 2.04% | 応援｜いただきますよう, |
+| 19 | 名詞-サ変接続 / 接頭詞-数接続 | 1 | 2.04% | 台湾守備混成｜第2旅団長を |
+| 20 | 助詞-連体化 / 名詞-一般 | 1 | 2.04% | 被害者の｜会の |
 
-### Missing boundaries (350; gold splits where the chunker does not)
+### Missing boundaries (51; gold splits where the chunker does not)
 
 `｜` marks the missing boundary inside a bunsetsu of the chunker.
 
 | # | Token before / token after | Count | Share | Examples |
 |---|---|---|---|---|
-| 1 | 助詞-連体化 / 名詞-非自立 | 41 | 11.71% | 歌つきの｜ものが、 長さ1m程度の｜ものが、 人の｜中には、 |
-| 2 | 助動詞 / 名詞-非自立 | 39 | 11.14% | メリットである｜ことが、 直勤だった｜ため、、 称えた｜ものと |
-| 3 | 動詞-自立 / 名詞-非自立 | 29 | 8.29% | する｜ため行動を、 する｜ものも、 入れる｜ことです。 |
-| 4 | 名詞-サ変接続 / 名詞-一般 | 29 | 8.29% | ,｜犯行を、 不手際,｜失態”と、 非難,｜法廷は |
-| 5 | 助詞-係助詞 / 記号-括弧開 | 19 | 5.43% | 地域別では｜「、 場合には｜「、 ネバダとは｜「 |
-| 6 | 助詞-格助詞 / 記号-括弧開 | 14 | 4.00% | 経緯に関し｜“、 幼い頃から｜「、 仙台藩伊達家を｜「 |
-| 7 | 名詞-サ変接続 / 名詞-固有名詞 | 12 | 3.43% | ,｜統一教会の、 田老66・0%、｜仙台39・6%と、 ここ数年,｜統一教会の |
-| 8 | 形容詞-自立 / 名詞-非自立 | 11 | 3.14% | 忙しい｜事が、 幼い｜頃から「、 近い｜所には |
-| 9 | 連体詞 / 名詞-非自立 | 11 | 3.14% | その｜際,国会議員に対して、 その｜ような、 同じ｜ような |
-| 10 | 名詞-サ変接続 / 名詞-副詞可能 | 8 | 2.29% | ,｜昨年の、 ,｜結局のところ,、 ,｜今回の |
-| 11 | 名詞-サ変接続 / 名詞-サ変接続 | 7 | 2.00% | 講演会,｜施設,HPなどで、 本音,｜生活,人間性などの、 35%｜向上 |
-| 12 | 動詞-非自立 / 名詞-非自立 | 7 | 2.00% | 迷ってる｜方が、 なっている｜ことが、 していく｜なかで、 |
-| 13 | 名詞-非自立 / 名詞-一般 | 6 | 1.71% | 最終組み立てのため｜機体部品の、 亡くなったため｜兄エドモンが、 今のところ｜手を |
-| 14 | 名詞-一般 / 記号-括弧開 | 6 | 1.71% | 幼児向け番組｜『、 CD&DVDパッケージ｜『、 識別記号｜「 |
-| 15 | 名詞-非自立 / 名詞-サ変接続 | 5 | 1.43% | するため｜行動を、 抱えていたため｜生産数は、 50個以上｜保持 |
-| 16 | 名詞-接尾 / 名詞-固有名詞 | 5 | 1.43% | なべ市｜藤原町坂本-同市藤原町下野尻を以下の、 なべ市藤原町｜坂本-同市藤原町下野尻を以下の、 なべ市藤原町坂本-同市藤原町｜下野尻を以下の |
-| 17 | 名詞-サ変接続 / 名詞-形容動詞語幹 | 5 | 1.43% | ,｜尋常ではない、 ,｜顕進氏は、 ,｜積極的に |
-| 18 | 助動詞 / 記号-括弧開 | 5 | 1.43% | Webデザイナー向け製品である｜「、 局所的なら｜「、 した｜「 |
-| 19 | 動詞-自立 / 記号-括弧開 | 4 | 1.14% | 貫き｜“、 受け取る｜「、 し｜「後縦靱帯骨化症」と |
-| 20 | 名詞-一般 / 名詞-一般 | 4 | 1.14% | 方舟｜伝説である。、 教義｜そのものについて、 九州大学大学院｜法学研究院准教授を |
+| 1 | 名詞-一般 / 名詞-一般 | 3 | 5.88% | 方舟｜伝説である。、 九州大学大学院｜法学研究院准教授を、 娘｜マルガレーテと |
+| 2 | 名詞-一般 / 名詞-サ変接続 | 3 | 5.88% | 全員｜起立して、 期間｜運用された、 本紙｜<沖縄知事選 |
+| 3 | 名詞-接尾 / 名詞-一般 | 3 | 5.88% | 2度｜ワールドシリーズを、 シーズン終了後｜球団社長の、 案内役｜スカイ・フェアリーズを |
+| 4 | 名詞-接尾 / 名詞-固有名詞 | 2 | 3.92% | 藤原町｜坂本-同市、 藤原町｜下野尻を |
+| 5 | 接頭詞-名詞接続 / 名詞-固有名詞 | 2 | 3.92% | 子｜テルサンドロスは、 今｜上大岡に |
+| 6 | 記号-一般 / 名詞-固有名詞 | 2 | 3.92% | ※｜GI昇格後の、 通称・｜但馬、 |
+| 7 | 名詞-一般 / 名詞-固有名詞 | 1 | 1.96% | 都市｜エル・ドラードを |
+| 8 | 名詞-接尾 / 名詞-形容動詞語幹 | 1 | 1.96% | 東京貝類同好会｜名誉会長を |
+| 9 | 名詞-サ変接続 / 名詞-一般 | 1 | 1.96% | 藤原町坂本-｜同市 |
+| 10 | 名詞-副詞可能 / 名詞-副詞可能 | 1 | 1.96% | 殆ど｜全ての |
+| 11 | 名詞-一般 / 動詞-自立 | 1 | 1.96% | -1dB｜絞っているので、 |
+| 12 | 名詞-一般 / 名詞-接尾 | 1 | 1.96% | 罪状｜共々取り消しと |
+| 13 | 記号-一般 / 名詞-一般 | 1 | 1.96% | 罪状共々｜取り消しと |
+| 14 | 助詞-接続助詞 / 動詞-非自立 | 1 | 1.96% | あって｜来ている! |
+| 15 | 記号-句点 / 名詞-一般 | 1 | 1.96% | ございました。｜部下は |
+| 16 | 名詞-形容動詞語幹 / 名詞-サ変接続 | 1 | 1.96% | 無事｜合格し、 |
+| 17 | 動詞-自立 / 助詞-接続助詞 | 1 | 1.96% | 試読も｜できます! |
+| 18 | 名詞-一般 / 名詞-数 | 1 | 1.96% | あと｜6日に |
+| 19 | 助詞-係助詞 / 形容詞-自立 | 1 | 1.96% | それほどでも｜なく、 |
+| 20 | 名詞-一般 / 形容詞-自立 | 1 | 1.96% | 雰囲気｜良かったです。 |
 
 ## How trustworthy is `probability`?
 

@@ -9,6 +9,13 @@ import { formatGoldCorpusStats, loadGoldCorpus } from './corpus.js'
 import { evaluate } from './evaluate.js'
 import { buildFrequencyFilter } from './surface-filter.js'
 import { loadAlignedGold, train } from './train.js'
+import {
+  buildBoundarySurfaceFilter,
+  CHUNKER_EPOCHS,
+  CHUNKER_SURFACE_THRESHOLD_K,
+  loadAligned,
+  trainChunker,
+} from './train-chunker.js'
 
 const SEED = 1
 const SURFACE_THRESHOLD_K = 3
@@ -62,6 +69,14 @@ async function main(): Promise<void> {
   const raw = await readFile(modelOutPath, 'utf-8')
   const data = JSON.parse(raw) as LinearModelData
   data.calibration = calibration
+
+  const chunkerTrain = await loadAligned(path.join(dataDir, 'ja_gsd-ud-train.conllu'))
+  const chunkerReport = trainChunker(chunkerTrain, await loadAligned(devPath), {
+    epochs: CHUNKER_EPOCHS,
+    seed: SEED,
+    surfaceFilter: buildBoundarySurfaceFilter(chunkerTrain, CHUNKER_SURFACE_THRESHOLD_K),
+  })
+  data.chunker = chunkerReport.data
   await writeFile(modelOutPath, JSON.stringify(data), 'utf-8')
 
   const testReport = await evaluate(testPath, modelOutPath)
@@ -79,6 +94,11 @@ async function main(): Promise<void> {
       `prune threshold: ${trainReport.pruneThreshold} (budget ${MAX_MODEL_BYTES} bytes)`,
   )
   console.log(`calibration: a=${calibration.a.toFixed(5)} b=${calibration.b.toFixed(5)}`)
+  console.log(
+    `chunker: epoch ${chunkerReport.bestEpoch + 1}, prune ${chunkerReport.pruneThreshold}, ` +
+      `${Buffer.byteLength(JSON.stringify(chunkerReport.data), 'utf-8')} bytes, ` +
+      `dev boundary F1 before pruning ${(chunkerReport.bestDevF1 * 100).toFixed(2)}%`,
+  )
   console.log(`model.json bytes: ${finalBytes}`)
   console.log(`GSD dev UAS (pruned): ${(trainReport.prunedDevUAS * 100).toFixed(2)}%`)
   console.log(`GSD test UAS: ${(testReport.modelUAS * 100).toFixed(2)}%`)
