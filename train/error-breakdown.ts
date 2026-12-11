@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -7,9 +6,8 @@ import { headToken, tailToken } from '../src/features.js'
 import { parseWithModel, type Confidence } from '../src/inference.js'
 import { LinearModel } from '../src/model.js'
 import type { Bunsetsu, KuromojiToken } from '../src/types.js'
-import { alignAll } from './align.js'
-import { parseConlluGold } from './gold.js'
-import { alignedToBunsetsu } from './train.js'
+import { alignedToBunsetsu } from './align.js'
+import { loadGoldCorpus } from './corpus.js'
 
 /**
  * Where the errors are, on GSD dev: attachment errors on gold boundaries by the type of the
@@ -317,7 +315,7 @@ export function topBoundaryPatterns(
 // ---------------------------------------------------------------------------
 
 export interface ErrorBreakdown {
-  /** Sentences that survive token alignment, and all sentences in the file. */
+  /** Sentences the gold conversion keeps (train/corpus.ts), and all sentences in the file. */
   sentences: number
   totalSentences: number
   records: AttachmentRecord[]
@@ -328,8 +326,7 @@ export interface ErrorBreakdown {
 
 export async function errorBreakdown(conlluPath: string, modelPath: string): Promise<ErrorBreakdown> {
   const model = await LinearModel.load(modelPath)
-  const golds = parseConlluGold(await readFile(conlluPath, 'utf-8'))
-  const { sentences: aligned, total } = await alignAll(golds)
+  const { sentences: aligned, stats } = await loadGoldCorpus(conlluPath)
 
   const records: AttachmentRecord[] = []
   const errors: BoundaryError[] = []
@@ -349,7 +346,7 @@ export async function errorBreakdown(conlluPath: string, modelPath: string): Pro
 
   return {
     sentences: aligned.length,
-    totalSentences: total,
+    totalSentences: stats.total,
     records,
     boundaryErrors: errors,
     boundaryCorrect,
@@ -433,7 +430,7 @@ export function formatMarkdown(b: ErrorBreakdown): string {
     .sort((a, b) => b[1].count - a[1].count)
     .map(([key]) => key)
   return [
-    `GSD dev: ${b.sentences} aligned sentences of ${b.totalSentences}. ` +
+    `GSD dev: ${b.sentences} sentences used of ${b.totalSentences}. ` +
       `${b.records.length} non-root bunsetsu, ${errors} attachment errors ` +
       `(UAS ${percent(b.records.length - errors, b.records.length)}).`,
     '',

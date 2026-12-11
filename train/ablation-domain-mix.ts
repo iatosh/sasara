@@ -1,12 +1,10 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { alignAll } from './align.js'
 import { buildFrequencyFilter } from './surface-filter.js'
 import { evaluate } from './evaluate.js'
-import { parseConlluGold } from './gold.js'
-import { alignedToBunsetsu, loadAlignedGold, train } from './train.js'
+import { loadAlignedGold, train } from './train.js'
 import type { Bunsetsu } from '../src/types.js'
 
 const SEEDS = [1, 2, 3]
@@ -30,13 +28,6 @@ function summarize(runs: readonly Run[], pick: (r: Run) => number): string {
   return `${(mean * 100).toFixed(2)}% [${(min * 100).toFixed(2)}-${(max * 100).toFixed(2)}]`
 }
 
-async function loadAlignedPudGold(pudPath: string): Promise<Bunsetsu[][]> {
-  const source = await readFile(pudPath, 'utf-8')
-  const golds = parseConlluGold(source)
-  const { sentences } = await alignAll(golds)
-  return sentences.map((s) => alignedToBunsetsu(s, 'gold'))
-}
-
 async function main(): Promise<void> {
   const root = path.dirname(fileURLToPath(import.meta.url))
   const dataDir = path.join(root, 'data')
@@ -44,7 +35,7 @@ async function main(): Promise<void> {
   const pudPath = path.join(dataDir, 'ja_pud-ud-test.conllu')
 
   const gsdTrainGold = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-train.conllu'))
-  const pudGold = await loadAlignedPudGold(pudPath)
+  const pudGold = await loadAlignedGold(pudPath)
   console.log(`GSD train: ${gsdTrainGold.length} sentences, PUD (aligned): ${pudGold.length} sentences`)
 
   const configs: Config[] = [

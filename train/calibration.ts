@@ -1,13 +1,5 @@
 import type { Calibration } from '../src/model.js'
 
-/**
- * Fits Platt scaling P(correct) = 1 / (1 + exp(a*x + b)) to (x=|score|, correct) pairs
- * via batch gradient descent on standardized x (for numerical stability), then maps the
- * fitted coefficients back to raw-x space. This is a 1-feature logistic regression: with
- * p = sigmoid(-z), z = a*x + b (note the sign flip vs the usual sigmoid(z) convention),
- * the cross-entropy loss gradient works out to dL/dz = y - p, so dL/da = (y-p)*x and
- * dL/db = (y-p); the loop below descends -lr * that gradient.
- */
 export function fitPlatt(scores: readonly number[], labels: readonly boolean[]): Calibration {
   const n = scores.length
   if (n === 0) throw new Error('fitPlatt requires at least one sample')
@@ -17,9 +9,6 @@ export function fitPlatt(scores: readonly number[], labels: readonly boolean[]):
   const std = Math.sqrt(variance) || 1
   const xn = scores.map((x) => (x - mean) / std)
 
-  // Platt's target smoothing (Platt 1999): use (N+ +1)/(N+ +2) and 1/(N- +2) instead of
-  // raw 0/1 labels. Without this, perfectly (or near-perfectly) separable data drives the
-  // unregularized MLE coefficients to +-infinity and the gradient descent below diverges.
   const nPos = labels.filter((l) => l).length
   const nNeg = n - nPos
   const yPos = (nPos + 1) / (nPos + 2)
@@ -36,7 +25,7 @@ export function fitPlatt(scores: readonly number[], labels: readonly boolean[]):
     for (let i = 0; i < n; i++) {
       const z = a * xn[i]! + b
       const p = 1 / (1 + Math.exp(z))
-      const diff = y[i]! - p // dL/dz
+      const diff = y[i]! - p
       gradA += diff * xn[i]!
       gradB += diff
     }
@@ -44,7 +33,6 @@ export function fitPlatt(scores: readonly number[], labels: readonly boolean[]):
     b -= (lr * gradB) / n
   }
 
-  // undo standardization: z = a*(x-mean)/std + b = (a/std)*x + (b - a*mean/std)
   return { a: a / std, b: b - (a * mean) / std }
 }
 
@@ -64,18 +52,13 @@ export function brierScore(probabilities: readonly number[], labels: readonly bo
 }
 
 export interface ReliabilityBin {
-  /** bin lower bound, inclusive */
   lo: number
-  /** bin upper bound, exclusive (1.0 on the last bin) */
   hi: number
   count: number
-  /** mean predicted probability within the bin */
   meanPredicted: number
-  /** actual fraction of correct==true within the bin */
   actualRate: number
 }
 
-/** Buckets (predicted probability, actual correctness) pairs into `bins` equal-width bins. */
 export function reliabilityBins(
   probabilities: readonly number[],
   labels: readonly boolean[],

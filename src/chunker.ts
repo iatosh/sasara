@@ -13,7 +13,6 @@ const INDEPENDENT_POS = new Set([
 
 function isIndependent(token: KuromojiToken): boolean {
   if (!INDEPENDENT_POS.has(token.pos)) return false
-  // 付属語の一種として現れる「非自立」「接尾」は自立語扱いしない
   if (token.pos_detail_1 === '非自立' || token.pos_detail_1 === '接尾')
     return false
   return true
@@ -31,7 +30,6 @@ export function chunk(tokens: readonly KuromojiToken[]): Bunsetsu[] {
     const prevGroup = groups[groups.length - 1]
     const prevToken = prevGroup?.[prevGroup.length - 1]
 
-    // 接頭詞は単独で文節を作らず、必ず直後の語に前方から付着する
     const prevIsPrefix = prevToken?.pos === '接頭詞'
 
     const startsNewBunsetsu =
