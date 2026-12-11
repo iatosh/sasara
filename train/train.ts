@@ -20,10 +20,6 @@ export interface OracleResult {
   consistent: boolean
 }
 
-/**
- * 正解文節木からシフトリデュースの教師系列(各判定点での係る/係らない)を導出する。
- * 正解木が後方係り・非交差でなければ再構成した木が正解と一致せず consistent=false になる。
- */
 export function deriveOracleExamples(gold: readonly Bunsetsu[]): OracleResult {
   const n = gold.length
   const examples: OracleExample[] = []
@@ -38,7 +34,6 @@ export function deriveOracleExamples(gold: readonly Bunsetsu[]): OracleResult {
   return { examples, consistent }
 }
 
-/** モデルのスコアで判定しながらシフトリデュースを実行し、係り先を推論する。 */
 export function decodeShiftReduce(
   bunsetsu: readonly Bunsetsu[],
   model: LinearModel,
@@ -53,7 +48,6 @@ export function decodeShiftReduce(
   )
 }
 
-/** align.ts の結果を、素性抽出・シフトリデュースが要求する src/types.ts の Bunsetsu[] 形式に変換する。 */
 export function alignedToBunsetsu(
   aligned: AlignedSentence,
   headSource: 'gold' | 'none',
@@ -66,7 +60,6 @@ export function alignedToBunsetsu(
   }))
 }
 
-/** rootを除く係り先の正解率(UAS)。 */
 export function computeUAS(
   predicted: ReadonlyArray<ReadonlyArray<number | null>>,
   gold: ReadonlyArray<ReadonlyArray<number | null>>,
@@ -97,9 +90,7 @@ interface TrainingSentence {
 
 export interface OracleDiscardBreakdown {
   total: number
-  /** gold tree already violates right-attachment/projectivity (validateParse fails) - expected, safe to discard. */
   nonProjective: number
-  /** validateParse passes but the shift-reduce reconstruction still disagrees with gold - indicates an oracle bug. */
   unexplained: number
 }
 
@@ -121,9 +112,6 @@ function buildTrainingSentences(
       else discardBreakdown.nonProjective++
       continue
     }
-    // examples は単一のシフトリデュース走査で決定順に記録されているため、label=trueの
-    // 箇所でのみ部分木状態を更新しながら順に再生すると、素性抽出時点の部分木状態が
-    // オラクル導出中に実際観測されたものと一致する。
     const partialTree = new PartialTree()
     const trainingExamples: TrainingExample[] = examples.map((ex) => {
       const features = extractFeatures(
@@ -143,7 +131,6 @@ function buildTrainingSentences(
   return { sentences, discardBreakdown }
 }
 
-/** mulberry32: tiny seedable PRNG, for reproducible shuffle() when TrainOptions.seed is set. */
 export function mulberry32(seed: number): () => number {
   let state = seed | 0
   return () => {
@@ -200,7 +187,6 @@ class AveragedPerceptronTrainer {
     this.lastBiasUpdate = this.step
   }
 
-  /** その時点までの平均化重みのスナップショット（内部状態は変更しない）。 */
   snapshot(): LinearModelData {
     if (this.step === 0) return { bias: 0, weights: {} }
     const weights: Record<string, number> = {}
@@ -223,7 +209,6 @@ function pruneLowWeights(data: LinearModelData, threshold: number): LinearModelD
   return { bias: data.bias, weights }
 }
 
-/** 重みを指定桁数に丸め、丸めでゼロになった素性は削除する(モデルサイズ削減)。 */
 function roundWeights(data: LinearModelData, decimals: number): LinearModelData {
   const factor = 10 ** decimals
   const weights: Record<string, number> = {}
@@ -237,10 +222,6 @@ function roundWeights(data: LinearModelData, decimals: number): LinearModelData 
 const PRUNE_THRESHOLD_CANDIDATES = [0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 3, 5, 8, 12, 20]
 const PRUNE_UAS_TOLERANCE = 0.002
 
-/**
- * devでのUAS低下がPRUNE_UAS_TOLERANCE以下に収まる範囲で、モデルサイズを最も削れる
- * (最大の)刈り込み閾値を選ぶ。
- */
 function selectPruneThreshold(
   snapshot: LinearModelData,
   devBunsetsu: readonly Bunsetsu[][],
@@ -261,16 +242,8 @@ function selectPruneThreshold(
 
 export interface TrainOptions {
   epochs: number
-  /** 表層形素性フィルタ(過適合対策の実験用)。未指定なら現状通り素通し。 */
   surfaceFilter?: SurfaceFilter
-  /** エポックごとのシャッフルを再現可能にするシード。未指定なら現状通り Math.random()。 */
   seed?: number
-  /**
-   * 学習データを差し替える(デフォルトは dataDir 内の ja_gsd-ud-train.conllu を読み込む)。
-   * 訓練データ構成の実験(例: 他コーパスを混ぜた場合の比較)用フック。dev による
-   * epoch選択・pruning閾値選択は常に dataDir の ja_gsd-ud-dev.conllu を使う(このフックの
-   * 対象外)。
-   */
   trainGoldOverride?: Bunsetsu[][]
 }
 
@@ -302,7 +275,6 @@ export async function train(
     options.trainGoldOverride ??
     (await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-train.conllu')))
 
-  // Load dev data: keep raw GoldSentence[] for full-alignment evaluation
   const devSource = await readFile(path.join(dataDir, 'ja_gsd-ud-dev.conllu'), 'utf-8')
   const devGolds = parseConlluGold(devSource)
   const { sentences: devAligned } = await alignAll(devGolds)
@@ -311,11 +283,6 @@ export async function train(
     trainGold,
     options.surfaceFilter,
   )
-  // devOracleDiscard is reported for visibility only. All UAS measurement (bestDevUAS,
-  // pruning threshold selection, prunedDevUAS) uses devAllBunsetsu/devAllGoldHeads — the
-  // full aligned dev set, oracle-consistent or not — matching evaluate.ts's full-population
-  // convention (ebb2bd3). decodeShiftReduce doesn't require oracle consistency, so pruning
-  // must not be selected on the oracle-consistent-only subset.
   const devGoldForTrain = await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-dev.conllu'))
   const { discardBreakdown: devOracleDiscard } = buildTrainingSentences(devGoldForTrain)
   const devAllBunsetsu = devAligned.map((s) => alignedToBunsetsu(s, 'gold'))

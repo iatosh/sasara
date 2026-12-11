@@ -11,7 +11,6 @@ export interface LinearModelData {
   calibration?: Calibration
 }
 
-/** 平均化パーセプトロンで学習した重みを線形和で評価するモデル。 */
 export class LinearModel {
   constructor(public readonly data: LinearModelData) {}
 
@@ -21,23 +20,12 @@ export class LinearModel {
     return s
   }
 
-  /**
-   * |score| をPlatt較正でP(attach判定が正しい)に変換する。model.jsonにcalibrationが
-   * 無ければ較正不能のためNaNを返す(黙って0.5等を返さず、呼び出し側に較正なしを
-   * 明示させるため)。
-   */
   probability(absScore: number): number {
     const cal = this.data.calibration
     if (!cal) return Number.NaN
     return 1 / (1 + Math.exp(cal.a * absScore + cal.b))
   }
 
-  /**
-   * node:fs/promises 経由でファイルから読み込む(Node専用)。ブラウザではファイルシステムが
-   * 無いため使えない - fetch() 等で取得したJSONを `new LinearModel(data)` に直接渡すか、
-   * loadParser({ model: data }) を使うこと。node:fs/promises は動的importにして、この
-   * メソッドを呼ばない限りバンドラがNode専用モジュールの解決を要求しないようにしている。
-   */
   static async load(path: string): Promise<LinearModel> {
     const { readFile } = await import('node:fs/promises')
     const raw = await readFile(path, 'utf-8')

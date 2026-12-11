@@ -3,7 +3,6 @@ import type { Bunsetsu } from './types.js'
 
 type WithConfidence = Bunsetsu & { confidence?: Confidence | null }
 
-/** `(0.91)`, or `(0.91*)` for a forced end-of-sentence merge. Empty string when no confidence is present. */
 export function formatConfidence(confidence: Confidence | null | undefined): string {
   if (confidence == null) return ''
   return ` (${confidence.probability.toFixed(2)}${confidence.forced ? '*' : ''})`
@@ -11,7 +10,6 @@ export function formatConfidence(confidence: Confidence | null | undefined): str
 
 export interface RenderListOptions {
   confidence?: boolean
-  /** false for --chunk output, which has no dependency to show. */
   showHead?: boolean
 }
 
@@ -35,14 +33,6 @@ export interface RenderTreeOptions {
   confidence?: boolean
 }
 
-/**
- * Root-down dependency tree, `tree`-command style: the sentence-final bunsetsu
- * (head === null) is the top line, and each bunsetsu is nested under its head
- * as a child, recursively. Children are listed in original sentence order.
- * Structure symbols (├── └── │) live only at line start, so nothing needs to
- * line up with the surface text that follows - unlike a CJK-aware end-of-line
- * alignment scheme, this is immune to display-width/font differences.
- */
 export function renderTree(bunsetsu: readonly Bunsetsu[], options: RenderTreeOptions = {}): string {
   const { confidence = false } = options
   const childrenByHead = new Map<number, number[]>()

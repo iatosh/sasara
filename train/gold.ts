@@ -1,4 +1,3 @@
-/** 正解文節構造: 文字オフセットによる境界と、文節単位の係り先。 */
 export interface GoldBunsetsu {
   start: number
   end: number
@@ -18,8 +17,7 @@ interface ConlluToken {
 }
 
 function isRealTokenId(idField: string): boolean {
-  // multiword tokens ("1-2") and empty nodes ("3.1") are not part of the
-  // primary token sequence and carry no BunsetuBILabel of their own.
+  // CoNLL-U: multiword tokens ("1-2") and empty nodes ("3.1") are not part of the primary token sequence.
   return /^\d+$/.test(idField)
 }
 
@@ -61,7 +59,6 @@ function parseTokens(lines: string[], sentText: string): ConlluToken[] {
   return tokens
 }
 
-/** トークン列を文字オフセット付きで元テキストに割り付ける。 */
 function locateTokens(
   text: string,
   tokens: ConlluToken[],
@@ -79,7 +76,6 @@ function locateTokens(
   })
 }
 
-/** BunsetuBILabelの B/I でトークンを文節にグルーピングし、UD係り受け弧から文節間の係り先を導出する。 */
 function deriveBunsetsu(
   located: Array<ConlluToken & { start: number; end: number }>,
 ): GoldBunsetsu[] {
@@ -115,7 +111,6 @@ function deriveBunsetsu(
   })
 }
 
-/** CoNLL-U ソース全体を、BunsetuBILabel と UD 係り受け弧から導出した正解文節構造の配列にパースする。 */
 export function parseConlluGold(source: string): GoldSentence[] {
   const sentences: GoldSentence[] = []
   const blocks = source.split(/\r?\n\r?\n/).map((b) => b.trim())
@@ -135,13 +130,6 @@ export function parseConlluGold(source: string): GoldSentence[] {
       const bunsetsu = deriveBunsetsu(located)
       sentences.push({ text, bunsetsu })
     } catch (err) {
-      // Some UD annotations (e.g. UD_Japanese-PUD) occasionally violate the
-      // bunsetsu-as-single-subtree invariant GSD always respects. Skip the
-      // sentence rather than aborting the whole file, matching align.ts's
-      // best-effort discard-and-continue behavior. Missing BunsetuBILabel
-      // (parseTokens) and text/offset mismatches (locateTokens) stay hard
-      // failures - those indicate a dataset-wide annotation gap, not a
-      // per-sentence structural anomaly.
       console.warn(`skipping malformed sentence "${text}": ${(err as Error).message}`)
     }
   }
