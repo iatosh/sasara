@@ -17,13 +17,6 @@ interface Sample {
   correct: boolean
 }
 
-/**
- * Standalone re-run of shift-reduce with margin (score vs next-candidate score)
- * tracked. margin was rejected from the public Confidence API after this study
- * found its AUROC (~0.59-0.60) barely above chance vs |score|'s ~0.81-0.82 - this
- * function exists only to keep that measurement reproducible, decoupled from
- * inference.ts's decodeWithConfidence (which no longer computes margin at all).
- */
 function decodeWithMargin(
   bunsetsu: readonly Bunsetsu[],
   model: LinearModel,
@@ -85,7 +78,6 @@ export async function collectSamples(conlluPath: string, modelPath: string): Pro
   return samples
 }
 
-/** Error rate within fixed-width margin buckets, for a human-readable calibration curve. */
 function bucketize(samples: readonly Sample[], width: number): void {
   const buckets = new Map<number, { total: number; correct: number }>()
   for (const s of samples) {

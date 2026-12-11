@@ -25,10 +25,6 @@ function tokenBounds(tokens: readonly KuromojiToken[]): Array<{ start: number; e
   })
 }
 
-/**
- * 生文をkuromojin(IPAdic)で再解析し、正解文節境界を形態素境界に射影する。
- * 文節境界がどの形態素境界とも一致しない文は破棄しnullを返す。
- */
 export async function alignSentence(gold: GoldSentence): Promise<AlignedSentence | null> {
   const tokens = [...(await tokenize(gold.text))]
   const bounds = tokenBounds(tokens)
@@ -51,7 +47,6 @@ export async function alignSentence(gold: GoldSentence): Promise<AlignedSentence
   return { tokens, bunsetsu }
 }
 
-/** 文集合を整列し、破棄率を含む集計結果を返す。 */
 export async function alignAll(golds: readonly GoldSentence[]): Promise<AlignResult> {
   const sentences: AlignedSentence[] = []
   let discarded = 0

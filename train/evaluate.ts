@@ -50,7 +50,6 @@ function f1FromCounts(counts: BoundaryCounts): { precision: number; recall: numb
   return { precision, recall, f1 }
 }
 
-/** 文字オフセットの範囲 [start, end) と係り先の index で表した文節。 */
 export interface SpanBunsetsu {
   start: number
   end: number
@@ -58,15 +57,11 @@ export interface SpanBunsetsu {
 }
 
 export interface EndToEndCounts {
-  /** 係り元・係り先の範囲がともに正解の文節と一致し、正解でもその係り先に係る依存の数。 */
   correct: number
-  /** 予測した root 以外の文節の数。 */
   predicted: number
-  /** 正解の root 以外の文節の数。 */
   gold: number
 }
 
-/** チャンク済みの文節を、元テキスト上の文字範囲に変換する（train/align.ts の tokenBounds と同じ規約）。 */
 export function bunsetsuSpans(bunsetsu: readonly Bunsetsu[]): SpanBunsetsu[] {
   return bunsetsu.map((b) => {
     const first = b.tokens[0]
@@ -82,10 +77,6 @@ export function bunsetsuSpans(bunsetsu: readonly Bunsetsu[]): SpanBunsetsu[] {
   })
 }
 
-/**
- * 自動チャンク＋解析の結果を、文字範囲で正解と突き合わせる。トークン整列が要らないので、
- * alignAll が捨てる文もそのまま採点できる。
- */
 export function countEndToEnd(
   predicted: readonly SpanBunsetsu[],
   gold: readonly SpanBunsetsu[],
@@ -128,35 +119,27 @@ async function scoreEndToEnd(
   return { sentences: golds.length, precision, recall, f1 }
 }
 
-/** 1回の計測につき全文を1周する。runs 周ぶんの秒数から平均と標準偏差を出す。 */
 export interface SpeedStat {
   runs: number
   sentencesPerSecond: number
-  /** sentencesPerSecond の標本標準偏差（runs < 2 のときは 0）。 */
   sentencesPerSecondStdev: number
   tokensPerSecond: number
   msPerSentence: number
 }
 
 export interface SpeedReport {
-  /** 係り先決定のみ（形態素解析・チャンク済みの入力に対する decodeShiftReduce）。 */
   parseOnly: SpeedStat
-  /** kuromoji の形態素解析とチャンカーを含む parse() 全体（辞書ロード後）。 */
   endToEnd: SpeedStat
 }
 
-/** 自動チャンク→解析の精度。整列で捨てられる文も含む全文で測る。 */
 export interface EndToEndReport {
   sentences: number
-  /** 正しい依存 / 予測した root 以外の文節。 */
   precision: number
-  /** 正しい依存 / 正解の root 以外の文節。 */
   recall: number
   f1: number
 }
 
 export interface EvaluateReport {
-  /** トークン整列に成功した文の数。UAS と文節境界はこの部分集合で測る。 */
   sentences: number
   tokens: number
   modelUAS: number
@@ -165,12 +148,10 @@ export interface EvaluateReport {
   boundaryPrecision: number
   boundaryRecall: number
   endToEnd: EndToEndReport
-  /** speedRuns > 0 のときのみ計測する（既定では計測しない）。 */
   speed?: SpeedReport
 }
 
 export interface EvaluateOptions {
-  /** 速度計測の反復回数。0 なら計測しない（既定）。1回だと揺れるので 10 程度を推奨。 */
   speedRuns?: number
 }
 
@@ -208,14 +189,12 @@ async function measureSpeed(
 
   // parser.parse() 相当を、kuromojin の LRU キャッシュを切って回す。キャッシュを効かせると
   // 2周目以降は形態素解析が丸ごとスキップされ、end-to-end の値が実態から外れる。
-  // （kuromojin の型では dicPath が必須だが、実装は省略時に既定の辞書パスを解決する）
   const uncached = { noCacheTokenize: true } as unknown as Parameters<typeof tokenize>[1]
   const parseUncached = async (text: string): Promise<void> => {
     const tokens = await tokenize(text, uncached)
     parser.parseSync(tokens)
   }
 
-  // JIT のウォームアップと kuromoji の辞書ロードを計測から外す。
   for (const blank of blanks) decodeShiftReduce(blank, model)
   for (const text of texts) await parseUncached(text)
 

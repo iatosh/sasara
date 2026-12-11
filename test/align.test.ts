@@ -24,7 +24,6 @@ describe('alignSentence', () => {
   it('discards a sentence whose gold boundary falls inside a kuromoji morpheme', async () => {
     const gold: GoldSentence = {
       text: '花子が読む。',
-      // start:1 lands inside the 2-char morpheme "花子" (0-2), not on a boundary
       bunsetsu: [
         { start: 0, end: 1, head: 1 },
         { start: 1, end: 6, head: null },
