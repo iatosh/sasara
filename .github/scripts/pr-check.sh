@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks pull request metadata against CONTRIBUTING.md.
-# Inputs (env): PR_TITLE, PR_BODY, PR_BRANCH, GH_REPO, GH_TOKEN
+# Inputs (env): PR_TITLE, PR_BODY, PR_BRANCH, PR_NUMBER, GH_REPO, GH_TOKEN
+# Run from the repository root of the pull request's checkout.
 set -uo pipefail
 
 fail=0
@@ -25,6 +26,21 @@ if [[ $PR_BRANCH =~ issue-([0-9]+)-[a-z0-9-]+$ ]]; then
     err "Branch $PR_BRANCH is for #${BASH_REMATCH[1]}, which the body does not close"
 else
   err "Branch must end with issue-<number>-<slug> (got: $PR_BRANCH)"
+fi
+
+if files=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename'); then
+  while IFS= read -r file; do
+    case $file in
+      *.ja.md) pair=${file%.ja.md}.md ;;
+      *.md) pair=${file%.md}.ja.md ;;
+      *) continue ;;
+    esac
+    [[ -e $pair ]] || continue
+    grep -qxF "$pair" <<<"$files" ||
+      err "$file changed but $pair did not; English and Japanese documents change together"
+  done <<<"$files"
+else
+  err "Could not list the files of #$PR_NUMBER"
 fi
 
 exit $fail

@@ -6,3 +6,5 @@ train/data
 .codex/
 .tokensave/
 PLAN.md
+.env
+.env.*
