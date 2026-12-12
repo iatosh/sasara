@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 
 function tracked(...paths: string[]): string {
@@ -23,12 +24,13 @@ describe('repository', () => {
 
   it('has a bench/baseline.json measured on the current model/model.json', () => {
     const baseline = JSON.parse(readFileSync('bench/baseline.json', 'utf-8')) as {
-      model: { bytes: number }
+      model: { bytes: number; gzipBytes: number }
     }
+    const model = readFileSync('model/model.json')
 
     expect(
-      baseline.model.bytes,
+      baseline.model,
       'model/model.json changed without bench/baseline.json; run `npm run --silent bench -- --json > bench/baseline.json`',
-    ).toBe(statSync('model/model.json').size)
+    ).toEqual({ bytes: model.length, gzipBytes: gzipSync(model).length })
   })
 })
