@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { headToken, tailToken } from '../src/features.js'
 import { parseWithModel, type Confidence } from '../src/inference.js'
-import { LinearModel } from '../src/model.js'
+import { loadModelFile } from '../src/model.js'
 import type { Bunsetsu, KuromojiToken } from '../src/types.js'
 import { alignedToBunsetsu } from './align.js'
 import { loadGoldCorpus } from './corpus.js'
@@ -325,7 +325,7 @@ export interface ErrorBreakdown {
 }
 
 export async function errorBreakdown(conlluPath: string, modelPath: string): Promise<ErrorBreakdown> {
-  const model = await LinearModel.load(modelPath)
+  const model = await loadModelFile(modelPath)
   const { sentences: aligned, stats } = await loadGoldCorpus(conlluPath)
   const chunker = modelChunker(model)
 

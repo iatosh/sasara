@@ -1,5 +1,5 @@
 import { parseWithModel, type Confidence } from '../src/inference.js'
-import type { LinearModel } from '../src/model.js'
+import type { ScoringModel } from '../src/model.js'
 import type { Bunsetsu } from '../src/types.js'
 import { alignedToBunsetsu } from './align.js'
 import { loadGoldCorpus } from './corpus.js'
@@ -10,7 +10,7 @@ export interface ArcSample {
   forced: boolean
 }
 
-export async function collectArcSamples(conlluPath: string, model: LinearModel): Promise<ArcSample[]> {
+export async function collectArcSamples(conlluPath: string, model: ScoringModel): Promise<ArcSample[]> {
   const { sentences: aligned } = await loadGoldCorpus(conlluPath)
 
   const samples: ArcSample[] = []

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { chunk } from '../src/chunker.js'
 import { chunkWithModel } from '../src/chunker-model.js'
 import { loadParser, parseWithModel } from '../src/inference.js'
-import { LinearModel } from '../src/model.js'
+import { LinearModel, loadModelFile, type ScoringModel } from '../src/model.js'
 import { parseRuleBased } from '../src/parser.js'
 import type { Bunsetsu, KuromojiToken } from '../src/types.js'
 import { type AlignedSentence, alignedToBunsetsu } from './align.js'
@@ -102,8 +102,8 @@ export function countEndToEnd(
 }
 
 /** loadParser() が使うのと同じチャンカー。 */
-export function modelChunker(model: LinearModel): Chunker {
-  const weights = model.data.chunker
+export function modelChunker(model: ScoringModel): Chunker {
+  const weights = model.chunker
   if (weights === undefined) return chunk
   const chunkerModel = new LinearModel(weights)
   return (tokens) => chunkWithModel(tokens, chunkerModel)
@@ -111,7 +111,7 @@ export function modelChunker(model: LinearModel): Chunker {
 
 async function scoreEndToEnd(
   golds: readonly AlignedSentence[],
-  model: LinearModel,
+  model: ScoringModel,
   chunker: Chunker,
 ): Promise<EndToEndReport> {
   const total: EndToEndCounts = { correct: 0, predicted: 0, gold: 0 }
@@ -205,7 +205,7 @@ async function measureSpeed(
 ): Promise<SpeedReport> {
   const blanks = aligned.map((s) => alignedToBunsetsu(s, 'none'))
   const texts = aligned.map((s) => s.tokens.map((t) => t.surface_form).join(''))
-  const model = await LinearModel.load(modelPath)
+  const model = await loadModelFile(modelPath)
   const parser = await loadParser({ modelPath })
 
   // parser.parse() 相当を、kuromojin の LRU キャッシュを切って回す。キャッシュを効かせると
@@ -244,7 +244,7 @@ export async function evaluate(
   modelPath: string,
   options: EvaluateOptions = {},
 ): Promise<EvaluateReport> {
-  const model = await LinearModel.load(modelPath)
+  const model = await loadModelFile(modelPath)
   const chunker = options.chunker ?? modelChunker(model)
   const { sentences: aligned, stats } = await loadGoldCorpus(conlluPath)
 

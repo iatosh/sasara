@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { LinearModel } from '../src/model.js'
+import { loadModelFile } from '../src/model.js'
 import { brierScore, fitPlatt, plattProbability, reliabilityBins } from './calibration.js'
 import { collectArcSamples } from './collect-arc-samples.js'
 
@@ -69,7 +69,7 @@ async function main(): Promise<void> {
   const devPath = path.join(dataDir, 'ja_gsd-ud-dev.conllu')
   const outPath = process.argv[3] ?? path.join(path.dirname(root), 'docs', 'assets', 'reliability.svg')
 
-  const model = await LinearModel.load(modelPath)
+  const model = await loadModelFile(modelPath)
   const samples = await collectArcSamples(devPath, model)
 
   const cal = fitPlatt(

@@ -26,7 +26,7 @@ export function runShiftReduce(
   return heads
 }
 
-const PREDICATE_POS = new Set(['動詞', '形容詞', '助動詞'])
+const PREDICATE_POS =new Set(['動詞', '形容詞', '助動詞'])
 
 function tailToken(bunsetsu: Bunsetsu): KuromojiToken | undefined {
   const tokens = bunsetsu.tokens

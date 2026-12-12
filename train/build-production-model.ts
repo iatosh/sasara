@@ -1,8 +1,8 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { LinearModelData } from '../src/model.js'
-import { LinearModel } from '../src/model.js'
+import type { FeatureOptions } from '../src/features.js'
+import { loadModelFile, type ModelInput } from '../src/model.js'
 import { fitPlatt } from './calibration.js'
 import { collectArcSamples } from './collect-arc-samples.js'
 import { formatGoldCorpusStats, loadGoldCorpus } from './corpus.js'
@@ -20,10 +20,11 @@ import {
 const SEED = 1
 const SURFACE_THRESHOLD_K = 3
 /**
- * The shipped model stays under 1 MB. Platt calibration adds under 100 bytes after pruning, so
- * the budget for the pruned weights leaves that much room.
+ * Adopted in issue #4: the next-candidate features and every pair of first-order features,
+ * stored in a hashed table of 2^18 Int8 weights (the pairs do not fit in 1 MB otherwise).
  */
-const MAX_MODEL_BYTES = 1_000_000 - 100
+const FEATURES: FeatureOptions = { nextCandidate: true, allPairs: true }
+const HASH_BITS = 18
 
 async function main(): Promise<void> {
   const root = path.dirname(fileURLToPath(import.meta.url))
@@ -43,7 +44,8 @@ async function main(): Promise<void> {
     epochs: 20,
     surfaceFilter,
     seed: SEED,
-    maxModelBytes: MAX_MODEL_BYTES,
+    features: FEATURES,
+    hashBits: HASH_BITS,
   })
 
   // train() already converted GSD train and dev; only test and PUD are loaded here.
@@ -59,7 +61,7 @@ async function main(): Promise<void> {
     console.log(`  ${formatGoldCorpusStats(name, (await loadGoldCorpus(file)).stats)}`)
   }
 
-  const model = await LinearModel.load(modelOutPath)
+  const model = await loadModelFile(modelOutPath)
   const devSamples = await collectArcSamples(devPath, model)
   const calibration = fitPlatt(
     devSamples.map((s) => s.absScore),
@@ -67,7 +69,7 @@ async function main(): Promise<void> {
   )
 
   const raw = await readFile(modelOutPath, 'utf-8')
-  const data = JSON.parse(raw) as LinearModelData
+  const data = JSON.parse(raw) as Exclude<ModelInput, Uint8Array>
   data.calibration = calibration
 
   const chunkerTrain = await loadAligned(path.join(dataDir, 'ja_gsd-ud-train.conllu'))
@@ -91,7 +93,7 @@ async function main(): Promise<void> {
   console.log(`seed: ${SEED}, surface threshold: k=${SURFACE_THRESHOLD_K}`)
   console.log(
     `best epoch: ${trainReport.bestEpoch} (dev UAS ${(trainReport.bestDevUAS * 100).toFixed(2)}%), ` +
-      `prune threshold: ${trainReport.pruneThreshold} (budget ${MAX_MODEL_BYTES} bytes)`,
+      `prune threshold: ${trainReport.pruneThreshold}`,
   )
   console.log(`calibration: a=${calibration.a.toFixed(5)} b=${calibration.b.toFixed(5)}`)
   console.log(
