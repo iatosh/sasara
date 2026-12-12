@@ -1,13 +1,11 @@
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { LinearModel } from '../src/model.js'
 import { extractFeatures, PartialTree } from '../src/features.js'
 import { runShiftReduce } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
-import { alignAll } from './align.js'
-import { parseConlluGold } from './gold.js'
-import { alignedToBunsetsu } from './train.js'
+import { alignedToBunsetsu } from './align.js'
+import { loadGoldCorpus } from './corpus.js'
 import { auroc } from './metrics.js'
 
 interface Sample {
@@ -17,13 +15,6 @@ interface Sample {
   correct: boolean
 }
 
-/**
- * Standalone re-run of shift-reduce with margin (score vs next-candidate score)
- * tracked. margin was rejected from the public Confidence API after this study
- * found its AUROC (~0.59-0.60) barely above chance vs |score|'s ~0.81-0.82 - this
- * function exists only to keep that measurement reproducible, decoupled from
- * inference.ts's decodeWithConfidence (which no longer computes margin at all).
- */
 function decodeWithMargin(
   bunsetsu: readonly Bunsetsu[],
   model: LinearModel,
@@ -64,9 +55,7 @@ function decodeWithMargin(
 
 export async function collectSamples(conlluPath: string, modelPath: string): Promise<Sample[]> {
   const model = await LinearModel.load(modelPath)
-  const source = await readFile(conlluPath, 'utf-8')
-  const golds = parseConlluGold(source)
-  const { sentences: aligned } = await alignAll(golds)
+  const { sentences: aligned } = await loadGoldCorpus(conlluPath)
 
   const samples: Sample[] = []
   for (const sentence of aligned) {
@@ -85,7 +74,6 @@ export async function collectSamples(conlluPath: string, modelPath: string): Pro
   return samples
 }
 
-/** Error rate within fixed-width margin buckets, for a human-readable calibration curve. */
 function bucketize(samples: readonly Sample[], width: number): void {
   const buckets = new Map<number, { total: number; correct: number }>()
   for (const s of samples) {

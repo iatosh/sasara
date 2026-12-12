@@ -3,7 +3,6 @@ import type { Bunsetsu, KuromojiToken } from './types.js'
 const FUNCTION_POS = new Set(['助詞', '助動詞'])
 const CORE_PARTICLES = ['は', 'が', 'を', 'に', 'で', 'と', 'へ', 'から', 'まで', 'も'] as const
 
-/** 文節の主辞（最初の自立語、無ければ先頭の形態素）。 */
 export function headToken(bunsetsu: Bunsetsu): KuromojiToken {
   const independent = bunsetsu.tokens.find(
     (t) => !FUNCTION_POS.has(t.pos) && t.pos !== '記号',
@@ -11,7 +10,6 @@ export function headToken(bunsetsu: Bunsetsu): KuromojiToken {
   return independent ?? bunsetsu.tokens[0] ?? bunsetsu.tokens[bunsetsu.tokens.length - 1]!
 }
 
-/** 文節末尾の実質的な語尾（末尾の記号を無視した最後の形態素、助詞・助動詞など機能語が主）。 */
 export function tailToken(bunsetsu: Bunsetsu): KuromojiToken {
   const tokens = bunsetsu.tokens
   for (let i = tokens.length - 1; i >= 0; i--) {
@@ -21,7 +19,6 @@ export function tailToken(bunsetsu: Bunsetsu): KuromojiToken {
   return tokens[tokens.length - 1]!
 }
 
-/** 語尾が助詞（格助詞・係助詞等）ならその表層、そうでなければ'NONE'。格・係助詞の種別を明示素性として使うため。 */
 function particleSurface(bunsetsu: Bunsetsu): string {
   const tail = tailToken(bunsetsu)
   return tail.pos === '助詞' ? tail.surface_form : 'NONE'
@@ -46,23 +43,16 @@ function hasCommaBetween(
   return false
 }
 
-/** 文節末尾の記号種別（読点・句点・括弧閉等）、記号でなければ'NONE'。 */
 function trailingPunctType(bunsetsu: Bunsetsu): string {
   const last = bunsetsu.tokens[bunsetsu.tokens.length - 1]
   return last?.pos === '記号' ? last.pos_detail_1 || 'symbol' : 'NONE'
 }
 
-/** 文節先頭の記号種別（括弧開等）、記号でなければ'NONE'。 */
 function leadingPunctType(bunsetsu: Bunsetsu): string {
   const first = bunsetsu.tokens[0]
   return first?.pos === '記号' ? first.pos_detail_1 || 'symbol' : 'NONE'
 }
 
-/**
- * シフトリデュース処理中、各文節が「すでにどの依存文節を受けたか」を追跡する部分木状態。
- * 同一の格助詞が同じ係り先に二重に係ることを避けるといった動的素性のために、
- * オラクル導出時・推論時のどちらでも同じ手順(record→次の判定)で更新すること。
- */
 export class PartialTree {
   private readonly particles = new Map<number, Set<string>>()
   private readonly counts = new Map<number, number>()
@@ -92,12 +82,6 @@ function countBucket(c: number): '0' | '1' | '2+' {
   return '2+'
 }
 
-/**
- * 表層形素性(dep_surface 等)の値を差し替えるフィルタ。生の surface_form を受け取り、
- * 実際に素性値として使う文字列を返す。未指定(undefined)なら素性は素通し(現状の挙動)。
- * 訓練語彙への過適合対策の実験用フックで、学習・推論の両方に同じフィルタを渡す責任は
- * 呼び出し側にある(渡すフィルタが揃っていないと素性キーが一致せずモデルが機能しない)。
- */
 export type SurfaceFilter = (raw: string) => string
 
 /**
@@ -155,7 +139,6 @@ export function extractFeatureParts(
   const next = headIndex < bunsetsu.length - 1 ? bunsetsu[headIndex + 1] : undefined
 
   const first = [
-    // 単素性
     `dep_pos=${depHead.pos}`,
     `dep_surface=${surf(depHead.surface_form)}`,
     `dep_tail_surface=${surf(depTail.surface_form)}`,
@@ -172,14 +155,12 @@ export function extractFeatureParts(
     `dep_trailing_punct=${trailingPunctType(dep)}`,
     `head_leading_punct=${leadingPunctType(head)}`,
 
-    // 文脈素性(前後の文節)
     `dep_prev_pos=${prev ? headToken(prev).pos : 'NONE'}`,
     `head_next_pos=${next ? headToken(next).pos : 'NONE'}`,
     `head_next_particle=${next ? particleSurface(next) : 'NONE'}`,
   ]
 
   const conj = [
-    // 組み合わせ素性(conjunction)
     `dep_particle_x_head_pos=${depParticle}|${headHead.pos}`,
     `dep_pos_x_head_pos_x_distance=${depHead.pos}|${headHead.pos}|${distance}`,
     `dep_particle_x_head_tail=${depParticle}|${surf(headTail.surface_form)}`,

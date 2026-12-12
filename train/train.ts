@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -16,13 +16,13 @@ import {
   hashedModelToJSON,
   hashFeatureParts,
   type LinearModelData,
+  type LinearWeights,
   type ScoringModel,
 } from '../src/model.js'
 import { runShiftReduce, validateParse } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
-import type { AlignedSentence } from './align.js'
-import { alignAll } from './align.js'
-import { parseConlluGold } from './gold.js'
+import { alignedToBunsetsu } from './align.js'
+import { formatGoldCorpusStats, type GoldCorpusStats, loadGoldCorpus } from './corpus.js'
 
 export interface OracleExample {
   depIndex: number
@@ -35,10 +35,6 @@ export interface OracleResult {
   consistent: boolean
 }
 
-/**
- * 正解文節木からシフトリデュースの教師系列(各判定点での係る/係らない)を導出する。
- * 正解木が後方係り・非交差でなければ再構成した木が正解と一致せず consistent=false になる。
- */
 export function deriveOracleExamples(gold: readonly Bunsetsu[]): OracleResult {
   const n = gold.length
   const examples: OracleExample[] = []
@@ -53,27 +49,12 @@ export function deriveOracleExamples(gold: readonly Bunsetsu[]): OracleResult {
   return { examples, consistent }
 }
 
-/** モデルのスコアで判定しながらシフトリデュースを実行し、係り先を推論する。 */
-/** モデルの素性設定に従って係り先を推論する(名前は互換のため残している)。 */
 export function decodeShiftReduce(
   bunsetsu: readonly Bunsetsu[],
   model: ScoringModel,
   surfaceFilter?: SurfaceFilter,
 ): Array<number | null> {
   return decodeHeads(bunsetsu, model, surfaceFilter)
-}
-
-/** align.ts の結果を、素性抽出・シフトリデュースが要求する src/types.ts の Bunsetsu[] 形式に変換する。 */
-export function alignedToBunsetsu(
-  aligned: AlignedSentence,
-  headSource: 'gold' | 'none',
-): Bunsetsu[] {
-  return aligned.bunsetsu.map((b, index) => ({
-    index,
-    tokens: [...b.tokens],
-    surface: b.tokens.map((t) => t.surface_form).join(''),
-    head: headSource === 'gold' ? b.head : null,
-  }))
 }
 
 /** rootを除く係り先の正解率(UAS)。 */
@@ -95,7 +76,6 @@ export function computeUAS(
   return total === 0 ? 0 : correct / total
 }
 
-/** mulberry32: tiny seedable PRNG, for reproducible shuffle() when TrainOptions.seed is set. */
 export function mulberry32(seed: number): () => number {
   let state = seed | 0
   return () => {
@@ -299,6 +279,7 @@ function snapshotModel(
   const { weights, bias } = snapshot
   return {
     features,
+    chunker: undefined,
     score(parts: FeatureParts): number {
       const ids = indexer.ids(parts, false)
       let s = 0
@@ -330,6 +311,7 @@ interface ResolvedOptions {
   surfaceFilter?: SurfaceFilter
   features: FeatureOptions
   hashBits?: number
+  maxModelBytes?: number
 }
 
 export function prepareTraining(
@@ -341,6 +323,7 @@ export function prepareTraining(
     surfaceFilter: options.surfaceFilter,
     features: options.features ?? {},
     hashBits: options.hashBits,
+    maxModelBytes: options.maxModelBytes,
   }
   const allPairs = resolved.features.allPairs === true
   const indexer: Indexer =
@@ -392,6 +375,75 @@ export function prepareTraining(
     trainOracleDiscard: discard,
     featuresPerDecision: decisions === 0 ? 0 : featureCount / decisions,
   }
+}
+
+export class AveragedPerceptronTrainer {
+  private readonly weights: Record<string, number> = Object.create(null)
+  private readonly totals: Record<string, number> = Object.create(null)
+  private readonly lastUpdate: Record<string, number> = Object.create(null)
+  private bias = 0
+  private totalBias = 0
+  private lastBiasUpdate = 0
+  private step = 0
+
+  observe(features: readonly string[], label: boolean): void {
+    this.step++
+    const y = label ? 1 : -1
+
+    let score = this.bias
+    for (const f of features) score += this.weights[f] ?? 0
+    const predicted = score > 0 ? 1 : -1
+
+    if (predicted !== y) {
+      this.touchBias()
+      this.bias += y
+      for (const f of features) this.touch(f)
+      for (const f of features) this.weights[f] = (this.weights[f] ?? 0) + y
+    }
+  }
+
+  private touch(f: string): void {
+    const w = this.weights[f] ?? 0
+    const last = this.lastUpdate[f] ?? 0
+    this.totals[f] = (this.totals[f] ?? 0) + w * (this.step - last)
+    this.lastUpdate[f] = this.step
+  }
+
+  private touchBias(): void {
+    this.totalBias += this.bias * (this.step - this.lastBiasUpdate)
+    this.lastBiasUpdate = this.step
+  }
+
+  snapshot(): LinearWeights {
+    if (this.step === 0) return { bias: 0, weights: {} }
+    const weights: Record<string, number> = {}
+    for (const f of Object.keys(this.weights)) {
+      const w = this.weights[f] ?? 0
+      const last = this.lastUpdate[f] ?? 0
+      const total = (this.totals[f] ?? 0) + w * (this.step - last)
+      weights[f] = total / this.step
+    }
+    const totalBiasNow = this.totalBias + this.bias * (this.step - this.lastBiasUpdate)
+    return { bias: totalBiasNow / this.step, weights }
+  }
+}
+
+export function pruneLowWeights(data: LinearWeights, threshold: number): LinearWeights {
+  const weights: Record<string, number> = {}
+  for (const [f, w] of Object.entries(data.weights)) {
+    if (Math.abs(w) >= threshold) weights[f] = w
+  }
+  return { bias: data.bias, weights }
+}
+
+export function roundWeights(data: LinearWeights, decimals: number): LinearWeights {
+  const factor = 10 ** decimals
+  const weights: Record<string, number> = {}
+  for (const [f, w] of Object.entries(data.weights)) {
+    const rounded = Math.round(w * factor) / factor
+    if (rounded !== 0) weights[f] = rounded
+  }
+  return { bias: Math.round(data.bias * factor) / factor, weights }
 }
 
 const PRUNE_THRESHOLD_CANDIDATES = [0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 3, 5, 8, 12, 20]
@@ -491,58 +543,94 @@ export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: numb
     }
   }
 
-  // 文字列キー版: devでのUAS低下がPRUNE_UAS_TOLERANCE以下に収まる範囲で、モデルサイズを
-  // 最も削れる(最大の)刈り込み閾値を選び、小数3桁に丸める。
   const prune = (threshold: number): Snapshot => ({
     bias: best.bias,
     weights: best.weights.map((w) => (Math.abs(w) >= threshold ? w : 0)),
   })
-  let pruneThreshold = 0
-  let prunedDevUAS = bestDevUAS
-  for (const threshold of PRUNE_THRESHOLD_CANDIDATES) {
-    const uas = devUAS(snapshotModel(prune(threshold), indexer, features), dev, surfaceFilter)
-    if (bestDevUAS - uas <= PRUNE_UAS_TOLERANCE) {
-      pruneThreshold = threshold
-      prunedDevUAS = uas
+  const toLinear = (snapshot: Snapshot): LinearModelData => {
+    const rounded = snapshot.weights.map((w) => Math.round(w * 1000) / 1000)
+    const linear: LinearModelData = {
+      bias: Math.round(snapshot.bias * 1000) / 1000,
+      weights: (indexer as ExactIndexer).toRecord(rounded),
     }
+    if (Object.keys(features).length > 0) linear.features = features
+    return linear
   }
-  const rounded = prune(pruneThreshold).weights.map((w) => Math.round(w * 1000) / 1000)
-  const record = (indexer as ExactIndexer).toRecord(rounded)
-  const linear: LinearModelData = { bias: Math.round(best.bias * 1000) / 1000, weights: record }
-  if (Object.keys(features).length > 0) linear.features = features
+  const candidates = PRUNE_THRESHOLD_CANDIDATES.map((threshold) => {
+    const pruned = prune(threshold)
+    return {
+      threshold,
+      uas: devUAS(snapshotModel(pruned, indexer, features), dev, surfaceFilter),
+      bytes: Buffer.byteLength(JSON.stringify(toLinear(pruned)), 'utf-8'),
+    }
+  })
+  const { threshold: pruneThreshold, uas: prunedDevUAS } = choosePruneThreshold(
+    candidates,
+    bestDevUAS,
+    options.maxModelBytes,
+  )
+  const linear = toLinear(prune(pruneThreshold))
   return {
     linear,
     bestEpoch,
     bestDevUAS,
     pruneThreshold,
     prunedDevUAS,
-    nonZeroWeights: Object.keys(record).length,
+    nonZeroWeights: Object.keys(linear.weights).length,
   }
+}
+
+export interface PruneCandidate {
+  threshold: number
+  /** この閾値で刈り込んだモデルの dev UAS。 */
+  uas: number
+  /** この閾値で刈り込み、丸めたモデルの JSON のバイト数。 */
+  bytes: number
+}
+
+/**
+ * devでのUAS低下がPRUNE_UAS_TOLERANCE以下に収まる範囲で、モデルサイズを最も削れる
+ * (最大の)刈り込み閾値を選ぶ。maxBytes を渡した場合、そのモデルが上限を超えるなら、
+ * 上限に収まる最小の閾値まで刈り込みを強める。candidates は閾値の昇順。
+ */
+export function choosePruneThreshold(
+  candidates: readonly PruneCandidate[],
+  unprunedUAS: number,
+  maxBytes?: number,
+): PruneCandidate {
+  let best = candidates[0]
+  for (const candidate of candidates) {
+    if (unprunedUAS - candidate.uas <= PRUNE_UAS_TOLERANCE) best = candidate
+  }
+  if (best === undefined) throw new Error('no pruning candidates')
+  if (maxBytes === undefined || best.bytes <= maxBytes) return best
+
+  const fitting = candidates.find((c) => c.threshold > best.threshold && c.bytes <= maxBytes)
+  if (fitting === undefined) {
+    throw new Error(`no pruning threshold brings the model within the budget of ${maxBytes} bytes`)
+  }
+  return fitting
 }
 
 export interface TrainOptions {
   epochs: number
-  /** 表層形素性フィルタ(過適合対策の実験用)。未指定なら現状通り素通し。 */
   surfaceFilter?: SurfaceFilter
-  /** エポックごとのシャッフルを再現可能にするシード。未指定なら現状通り Math.random()。 */
   seed?: number
-  /**
-   * 学習データを差し替える(デフォルトは dataDir 内の ja_gsd-ud-train.conllu を読み込む)。
-   * 訓練データ構成の実験(例: 他コーパスを混ぜた場合の比較)用フック。dev による
-   * epoch選択・pruning閾値選択は常に dataDir の ja_gsd-ud-dev.conllu を使う(このフックの
-   * 対象外)。
-   */
   trainGoldOverride?: Bunsetsu[][]
   /** 追加の素性(既定はすべて off = 従来の素性)。 */
   features?: FeatureOptions
   /** 指定すると 2^hashBits の表にハッシュした空間で学習し、Int8 量子化したバイナリを書き出す。 */
   hashBits?: number
+  maxModelBytes?: number
 }
 
 export interface TrainReport {
   trainSentences: number
+  /** 学習データの変換の集計。trainGoldOverride を渡した場合は無い。 */
+  trainGoldStats?: GoldCorpusStats
   trainOracleDiscard: OracleDiscardBreakdown
   devSentences: number
+  devGoldStats: GoldCorpusStats
   devOracleDiscard: OracleDiscardBreakdown
   bestEpoch: number
   bestDevUAS: number
@@ -563,9 +651,7 @@ export function serializeFit(fit: FitResult, format: 'binary' | 'json' = 'binary
 }
 
 export async function loadAlignedGold(conlluPath: string): Promise<Bunsetsu[][]> {
-  const source = await readFile(conlluPath, 'utf-8')
-  const golds = parseConlluGold(source)
-  const { sentences } = await alignAll(golds)
+  const { sentences } = await loadGoldCorpus(conlluPath)
   return sentences.map((s) => alignedToBunsetsu(s, 'gold'))
 }
 
@@ -582,12 +668,21 @@ export async function train(
   modelOutPath: string,
   options: TrainOptions = { epochs: 20 },
 ): Promise<TrainReport> {
+  const trainCorpus =
+    options.trainGoldOverride === undefined
+      ? await loadGoldCorpus(path.join(dataDir, 'ja_gsd-ud-train.conllu'))
+      : undefined
   const trainGold =
     options.trainGoldOverride ??
-    (await loadAlignedGold(path.join(dataDir, 'ja_gsd-ud-train.conllu')))
-  const dev = await loadDevSet(dataDir)
+    (trainCorpus?.sentences ?? []).map((s) => alignedToBunsetsu(s, 'gold'))
 
-  // devOracleDiscard is reported for visibility only: every UAS here uses the whole dev set.
+  const devCorpus = await loadGoldCorpus(path.join(dataDir, 'ja_gsd-ud-dev.conllu'))
+  const devBunsetsu = devCorpus.sentences.map((s) => alignedToBunsetsu(s, 'gold'))
+  const dev: DevSet = {
+    bunsetsu: devBunsetsu,
+    goldHeads: devBunsetsu.map((s) => s.map((b) => b.head)),
+  }
+
   const devOracleDiscard: OracleDiscardBreakdown = { total: 0, nonProjective: 0, unexplained: 0 }
   for (const bunsetsu of dev.bunsetsu) {
     if (deriveOracleExamples(bunsetsu).consistent) continue
@@ -598,15 +693,16 @@ export async function train(
 
   const prepared = prepareTraining(trainGold, options)
   const fit = fitPrepared(prepared, dev, options.seed)
-  // ハッシュ版は、拡張子が .json なら重み表を base64 にした JSON、それ以外はバイナリで書く。
   const bytes = serializeFit(fit, modelOutPath.endsWith('.json') ? 'json' : 'binary')
   await mkdir(path.dirname(modelOutPath), { recursive: true })
   await writeFile(modelOutPath, bytes)
 
   return {
     trainSentences: prepared.trainSentences,
+    ...(trainCorpus ? { trainGoldStats: trainCorpus.stats } : {}),
     trainOracleDiscard: prepared.trainOracleDiscard,
     devSentences: dev.bunsetsu.length,
+    devGoldStats: devCorpus.stats,
     devOracleDiscard,
     bestEpoch: fit.bestEpoch,
     bestDevUAS: fit.bestDevUAS,
@@ -623,6 +719,8 @@ async function main(): Promise<void> {
 
   const report = await train(dataDir, modelOutPath)
 
+  if (report.trainGoldStats) console.log(formatGoldCorpusStats('GSD train', report.trainGoldStats))
+  console.log(formatGoldCorpusStats('GSD dev', report.devGoldStats))
   console.log(
     `train: ${report.trainSentences} sentences (${report.trainOracleDiscard.total} oracle-inconsistent discarded: ` +
       `${report.trainOracleDiscard.nonProjective} non-projective, ${report.trainOracleDiscard.unexplained} unexplained)`,

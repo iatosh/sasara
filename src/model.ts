@@ -6,11 +6,20 @@ export interface Calibration {
   b: number
 }
 
-export interface LinearModelData {
+/** 線形分類器の重み。 */
+export interface LinearWeights {
   bias: number
   weights: Record<string, number>
+}
+
+export interface LinearModelData extends LinearWeights {
   /** dev set で較正済みのPlatt係数。未較正のmodel.jsonでは省略される。 */
   calibration?: Calibration
+  /**
+   * 文節境界の分類器（src/chunker-model.ts）の重み。あれば loadParser() はこれで文節に分け、
+   * 無ければルールベースの chunk() を使う。
+   */
+  chunker?: LinearWeights
   /** 学習時に有効だった追加の素性グループ。省略時は従来の素性のみ。 */
   features?: FeatureOptions
 }
@@ -26,6 +35,7 @@ export interface HashedModelData {
   scale: number
   table: Int8Array
   calibration?: Calibration
+  chunker?: LinearWeights
   features?: FeatureOptions
 }
 
@@ -38,6 +48,8 @@ export type ModelInput = LinearModelData | HashedModelData | HashedModelJSON | U
 /** デコーダが必要とするモデルの面。文字列キー版とハッシュ版が実装する。 */
 export interface ScoringModel {
   readonly features: FeatureOptions
+  /** 文節境界の分類器の重み。無いモデルではルールで文節に分ける。 */
+  readonly chunker: LinearWeights | undefined
   score(parts: FeatureParts): number
   probability(x: number): number
 }
@@ -70,8 +82,11 @@ function platt(cal: Calibration | undefined, x: number): number {
 export class LinearModel implements ScoringModel {
   readonly features: FeatureOptions
 
+  readonly chunker: LinearWeights | undefined
+
   constructor(public readonly data: LinearModelData) {
     this.features = data.features ?? {}
+    this.chunker = data.chunker
   }
 
   score(parts: FeatureParts | readonly string[]): number {
@@ -92,20 +107,10 @@ export class LinearModel implements ScoringModel {
     return s
   }
 
-  /**
-   * |score| をPlatt較正で P(attach判定が正しい) に変換する。model.jsonにcalibrationが無ければ較正不能の
-   * ためNaNを返す(黙って0.5等を返さず、呼び出し側に較正なしを明示させるため)。
-   */
   probability(x: number): number {
     return platt(this.data.calibration, x)
   }
 
-  /**
-   * node:fs/promises 経由でファイルから読み込む(Node専用)。ブラウザではファイルシステムが
-   * 無いため使えない - fetch() 等で取得したJSONを `new LinearModel(data)` に直接渡すか、
-   * loadParser({ model: data }) を使うこと。node:fs/promises は動的importにして、この
-   * メソッドを呼ばない限りバンドラがNode専用モジュールの解決を要求しないようにしている。
-   */
   static async load(path: string): Promise<LinearModel> {
     const { readFile } = await import('node:fs/promises')
     const raw = await readFile(path, 'utf-8')
@@ -143,6 +148,7 @@ export function hashFeatureParts(parts: FeatureParts, allPairs: boolean, mask: n
 
 export class HashedModel implements ScoringModel {
   readonly features: FeatureOptions
+  readonly chunker: LinearWeights | undefined
   private readonly mask: number
   private hashes = new Int32Array(64)
 
@@ -151,6 +157,7 @@ export class HashedModel implements ScoringModel {
       throw new Error(`hashed model table has ${data.table.length} weights, expected 2^${data.bits}`)
     }
     this.features = data.features ?? {}
+    this.chunker = data.chunker
     this.mask = data.table.length - 1
   }
 

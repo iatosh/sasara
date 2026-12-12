@@ -2,11 +2,11 @@
 
 **English** | [日本語](./README.ja.md)
 
-A Japanese **bunsetsu-level dependency parser** for npm. Inference runs on a lightweight linear model (~350KB) with no neural network, so the package stays dependency-light and works in both Node.js and the browser.
+A Japanese **bunsetsu-level dependency parser** for npm. Inference runs on a lightweight linear model (~460KB) with no neural network, so the package stays dependency-light and works in both Node.js and the browser.
 
 ## Features
 
-- **Small and fast** — the trained model is ~350KB, and a sentence takes ~0.08 ms end-to-end (the parser itself is 0.03 ms; morphological analysis dominates)
+- **Small and fast** — the trained model is ~460KB, and a sentence takes ~0.1 ms end-to-end (the parser itself is 0.03 ms; morphological analysis dominates)
 - **Calibrated confidence scores** — each attachment decision can return a probability of being correct
 - **Browser-ready** — dictionary and model paths are injectable, so it bundles cleanly
 - **Written in TypeScript** — type definitions included
@@ -63,7 +63,7 @@ const bunsetsu = parser.parseSync(tokens)
 
 ### Bunsetsu chunking only
 
-If you don't need dependencies, the chunker is available on its own.
+If you don't need dependencies, the rule-based chunker is available on its own. (`parse()` and `loadParser()` chunk with a learned boundary classifier, which is a little more accurate; see [docs/algorithm.md](./docs/algorithm.md#chunking).)
 
 ```js
 import { tokenize } from 'kuromojin'
@@ -121,19 +121,19 @@ See `sasara --help` for the full option list (`--model`, `--dic`, `--chunk`).
 
 | Dataset | UAS (head accuracy, root excluded) | Bunsetsu boundary F1 |
 |---|---|---|
-| GSD test | **85.16%** | 87.15% |
-| PUD (out-of-domain) | **84.08%** | 89.77% |
+| GSD test | **85.81%** | 98.45% |
+| PUD (out-of-domain) | **85.67%** | 98.89% |
 
-UAS is measured on gold bunsetsu boundaries. End to end (automatic chunking followed by parsing, scored by exact character span), dependency F1 is 43.71% on GSD test and 45.64% on PUD; see [docs/evaluation.md](./docs/evaluation.md#end-to-end-accuracy).
+UAS is measured on gold bunsetsu boundaries. End to end (automatic chunking followed by parsing, scored by exact character span), dependency F1 is 80.51% on GSD test and 82.66% on PUD; see [docs/evaluation.md](./docs/evaluation.md#end-to-end-accuracy). The gold data has coordination in right-headed form and bunsetsu merged onto kuromoji tokens ([Gold conversion](./docs/evaluation.md#gold-conversion)), so these numbers are not comparable with the ones published for 0.2.0 and earlier.
 
 ## Speed
 
 | Stage | Throughput | Per sentence |
 |---|---|---|
-| `parse()` end-to-end (incl. morphological analysis) | **13,259 ± 586 sent/s** | 0.076 ms |
-| Attachment decoding only | 34,182 ± 655 sent/s | 0.029 ms |
+| `parse()` end-to-end (incl. morphological analysis) | **9,560 ± 400 sent/s** | 0.105 ms |
+| Attachment decoding only | 32,564 ± 855 sent/s | 0.031 ms |
 
-Morphological analysis accounts for roughly 60% of end-to-end time. Measured on the GSD test set (507 sentences / 11,479 tokens) as the mean of 10 full passes in one invocation on an Apple M5 Pro with Node.js 26; reproduce with `npx tsx train/evaluate.ts`.
+Morphological analysis and chunking account for roughly 70% of end-to-end time. Measured on the GSD test set (542 sentences / 12,572 tokens) as the mean of 5 invocations of 10 full passes each on an Apple M5 Pro with Node.js 26; reproduce with `npx tsx train/evaluate.ts`.
 
 Full evaluation conventions, confidence calibration details, and the algorithm description live in [docs/evaluation.md](./docs/evaluation.md) and [docs/algorithm.md](./docs/algorithm.md).
 

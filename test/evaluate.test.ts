@@ -4,7 +4,6 @@ import { chunk } from '../src/chunker.js'
 import { bunsetsuSpans, countEndToEnd, type SpanBunsetsu } from '../train/evaluate.js'
 
 describe('countEndToEnd', () => {
-  // gold: [0,2) -> [6,9), [2,4) -> [4,6), [4,6) -> [6,9), [6,9) = root
   const gold: SpanBunsetsu[] = [
     { start: 0, end: 2, head: 3 },
     { start: 2, end: 4, head: 2 },
@@ -17,12 +16,11 @@ describe('countEndToEnd', () => {
   })
 
   it('does not credit a dependency whose dependent or head span is not a gold span', () => {
-    // the gold bunsetsu [2,4) is split in two: one wrong boundary at offset 3
     const predicted: SpanBunsetsu[] = [
-      { start: 0, end: 2, head: 4 }, // -> [6,9): correct
-      { start: 2, end: 3, head: 3 }, // dependent span is not gold
-      { start: 3, end: 4, head: 3 }, // dependent span is not gold
-      { start: 4, end: 6, head: 4 }, // -> [6,9): correct
+      { start: 0, end: 2, head: 4 },
+      { start: 2, end: 3, head: 3 },
+      { start: 3, end: 4, head: 3 },
+      { start: 4, end: 6, head: 4 },
       { start: 6, end: 9, head: null },
     ]
 
@@ -30,10 +28,9 @@ describe('countEndToEnd', () => {
   })
 
   it('does not credit a dependency whose head span is not a gold span', () => {
-    // [4,6) and [6,9) are merged, so nothing can point at a gold head there
     const predicted: SpanBunsetsu[] = [
-      { start: 0, end: 2, head: 2 }, // head span [4,9) is not gold
-      { start: 2, end: 4, head: 2 }, // head span [4,9) is not gold
+      { start: 0, end: 2, head: 2 },
+      { start: 2, end: 4, head: 2 },
       { start: 4, end: 9, head: null },
     ]
 
@@ -42,7 +39,7 @@ describe('countEndToEnd', () => {
 
   it('does not credit a dependency that points at the wrong gold bunsetsu', () => {
     const predicted: SpanBunsetsu[] = [
-      { start: 0, end: 2, head: 1 }, // gold head is [6,9), not [2,4)
+      { start: 0, end: 2, head: 1 },
       { start: 2, end: 4, head: 2 },
       { start: 4, end: 6, head: 3 },
       { start: 6, end: 9, head: null },

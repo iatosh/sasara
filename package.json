@@ -1,6 +1,6 @@
 {
   "name": "sasara",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A lightweight Japanese bunsetsu-level dependency parser for npm.",
   "type": "module",
   "main": "./dist/index.cjs",

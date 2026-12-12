@@ -3,64 +3,67 @@
     {
       "name": "GSD dev",
       "file": "ja_gsd-ud-dev.conllu",
-      "sentences": 477,
-      "uas": 0.8586858685868587,
+      "sentences": 506,
+      "totalSentences": 507,
+      "uas": 0.868442735512222,
       "boundary": {
-        "precision": 0.8556408070474567,
-        "recall": 0.9033903390339034,
-        "f1": 0.8788674839462931
+        "precision": 0.9865347622973344,
+        "recall": 0.9859928591046416,
+        "f1": 0.9862637362637363
       },
       "endToEnd": {
-        "sentences": 507,
-        "precision": 0.4538381742738589,
-        "recall": 0.4758020663404024,
-        "f1": 0.46456065834881866
+        "sentences": 506,
+        "precision": 0.8230283044792526,
+        "recall": 0.82257621532546,
+        "f1": 0.8228021978021977
       }
     },
     {
       "name": "GSD test",
       "file": "ja_gsd-ud-test.conllu",
-      "sentences": 507,
-      "uas": 0.8516361619523017,
+      "sentences": 542,
+      "totalSentences": 543,
+      "uas": 0.8580791530123519,
       "boundary": {
-        "precision": 0.8471204188481676,
-        "recall": 0.8973932334997227,
-        "f1": 0.8715324535416106
+        "precision": 0.9829145728643216,
+        "recall": 0.9861356188555583,
+        "f1": 0.9845224613061533
       },
       "endToEnd": {
-        "sentences": 543,
-        "precision": 0.42627599243856334,
-        "recall": 0.44842157593835447,
-        "f1": 0.43706844336765593
+        "sentences": 542,
+        "precision": 0.8037688442211055,
+        "recall": 0.8064028232921603,
+        "f1": 0.8050836793758651
       }
     },
     {
       "name": "PUD",
       "file": "ja_pud-ud-test.conllu",
-      "sentences": 951,
-      "uas": 0.8408230842005676,
+      "sentences": 993,
+      "totalSentences": 1000,
+      "uas": 0.8566742081447963,
       "boundary": {
-        "precision": 0.8630361235403252,
-        "recall": 0.9351939451277199,
-        "f1": 0.8976672909926783
+        "precision": 0.9871505861136158,
+        "recall": 0.9907239819004525,
+        "f1": 0.9889340560072267
       },
       "endToEnd": {
-        "sentences": 999,
-        "precision": 0.43982200144882544,
-        "recall": 0.4741715943322548,
-        "f1": 0.45635133684097495
+        "sentences": 993,
+        "precision": 0.8250676284941388,
+        "recall": 0.8280542986425339,
+        "f1": 0.8265582655826557
       }
     }
   ],
   "model": {
-    "bytes": 349745,
-    "gzipBytes": 167845
+    "bytes": 461765,
+    "gzipBytes": 214891
   },
   "speed": {
     "dataset": "GSD test",
     "runs": 10,
-    "parseOnly": 34815.07459420602,
-    "endToEnd": 12923.834280537752
+    "parseOnly": 34070.607025678895,
+    "endToEnd": 10264.07114796335
   },
   "environment": {
     "node": "v26.0.0",

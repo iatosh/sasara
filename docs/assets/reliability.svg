@@ -13,12 +13,12 @@
   <text x="360" y="376" font-size="10" text-anchor="middle" fill="currentColor">100%</text>
   <text x="52" y="63" font-size="10" text-anchor="end" fill="currentColor">100%</text>
   <line x1="60" y1="360" x2="360" y2="60" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4" opacity="0.4"/>
-  <polyline points="238.8406984869153,163.44827586206898 255.45814082401088,168.72483221476512 285.8274253410154,132.72727272727272 316.23545239981655,106.83544303797467 345.93238737305245,72.35614778921865" fill="none" stroke="#4a86e8" stroke-width="2"/>
-  <circle cx="238.8406984869153" cy="163.44827586206898" r="3.1" fill="#4a86e8"/>
-  <circle cx="255.45814082401088" cy="168.72483221476512" r="4.4" fill="#4a86e8"/>
-  <circle cx="285.8274253410154" cy="132.72727272727272" r="4.5" fill="#4a86e8"/>
-  <circle cx="316.23545239981655" cy="106.83544303797467" r="5.2" fill="#4a86e8"/>
-  <circle cx="345.93238737305245" cy="72.35614778921865" r="8.0" fill="#4a86e8"/>
+  <polyline points="237.03170695905683,170.86956521739128 254.21068411271872,164.40835266821344 285.5412376611762,131.17516629711753 316.37212315514086,111.44092219020172 348.37332992662493,70.49163710086162" fill="none" stroke="#4a86e8" stroke-width="2"/>
+  <circle cx="237.03170695905683" cy="170.86956521739128" r="3.2" fill="#4a86e8"/>
+  <circle cx="254.21068411271872" cy="164.40835266821344" r="4.1" fill="#4a86e8"/>
+  <circle cx="285.5412376611762" cy="131.17516629711753" r="4.1" fill="#4a86e8"/>
+  <circle cx="316.37212315514086" cy="111.44092219020172" r="4.8" fill="#4a86e8"/>
+  <circle cx="348.37332992662493" cy="70.49163710086162" r="8.0" fill="#4a86e8"/>
   <text x="210" y="392" font-size="11" text-anchor="middle" fill="currentColor">predicted probability</text>
   <text x="12" y="200" font-size="11" text-anchor="middle" fill="currentColor" transform="rotate(-90 12 200)">observed accuracy</text>
 </svg>

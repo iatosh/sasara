@@ -25,12 +25,12 @@ describe('parseRuleBased', () => {
   it('resolves the classic embedded-relative-clause sentence (は skips the clause, ends up at the matrix verb)', async () => {
     const heads = await parseHeads('太郎は花子が読んでいる本を次郎に渡した。')
     expect(heads).toEqual([
-      { surface: '太郎は', head: 5 }, // 係助詞は -> 文末の主節述語
-      { surface: '花子が', head: 2 }, // 格助詞が -> 直後の最近傍用言
-      { surface: '読んでいる', head: 3 }, // 用言(連体用法) -> 直後の体言
-      { surface: '本を', head: 5 }, // 格助詞を -> 最近傍用言
-      { surface: '次郎に', head: 5 }, // 格助詞に -> 最近傍用言
-      { surface: '渡した。', head: null }, // 文末=根
+      { surface: '太郎は', head: 5 },
+      { surface: '花子が', head: 2 },
+      { surface: '読んでいる', head: 3 },
+      { surface: '本を', head: 5 },
+      { surface: '次郎に', head: 5 },
+      { surface: '渡した。', head: null },
     ])
   })
 
@@ -80,7 +80,6 @@ describe('validateParse', () => {
   })
 
   it('rejects crossing dependencies', () => {
-    // 0->2 and 1->3 interleave (cross)
     const bunsetsu = makeBunsetsu(['a', 'b', 'c', 'd'])
     bunsetsu[0]!.head = 2
     bunsetsu[1]!.head = 3
