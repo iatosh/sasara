@@ -28,7 +28,12 @@ Use the issue forms. Links to design documents are full URLs to `main`.
 - Anything outside the Task's scope goes into a new issue, not into the same pull request.
 - A design change is recorded in `docs/` in the same pull request. English and Japanese documents (`*.md` and `*.ja.md`) change together.
 
-CI checks the title, the `Closes` lines, and the branch name (`pr-check`), and runs type checking, the build, and tests (`ci`). The `main` ruleset requires both to pass and blocks direct pushes.
+CI checks the title, the `Closes` lines, the branch name, that no commit carries a generated trailer, and that a changed `*.md` and its `*.ja.md` change together (`pr-check`), and runs type checking, the build, and tests (`ci`). The tests also fail when `bench/baseline.json` does not describe the current `model/model.json`, or when a corpus or a `.env` file is tracked by git. The `main` ruleset requires both to pass and blocks direct pushes.
+
+## Releases
+
+- A release has no pull request of its own. The pull request that completes it sets the new version in `package.json` and `package-lock.json` (`npm version <version> --no-git-tag-version`).
+- After the merge, the merge commit gets the annotated tag `v<version>` and a GitHub release, and the package is published to npm.
 
 ## Commits
 
