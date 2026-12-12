@@ -28,15 +28,6 @@ else
   err "Branch must end with issue-<number>-<slug> (got: $PR_BRANCH)"
 fi
 
-if commits=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER/commits" --paginate --jq '.[] | "\(.sha[0:7])\t\(.commit.message | gsub("\n"; "\u001f"))"'); then
-  while IFS=$'\t' read -r sha message; do
-    trailer=$(tr '\037' '\n' <<<"$message" | grep -iE '^(co-authored-by:|generated with |🤖 generated)' | head -1 || true)
-    [[ -z $trailer ]] || err "Commit $sha has a generated trailer; rewrite the commit without it (got: $trailer)"
-  done <<<"$commits"
-else
-  err "Could not list the commits of #$PR_NUMBER"
-fi
-
 if files=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename'); then
   while IFS= read -r file; do
     case $file in

@@ -28,7 +28,7 @@ Use the issue forms. Links to design documents are full URLs to `main`.
 - Anything outside the Task's scope goes into a new issue, not into the same pull request.
 - A design change is recorded in `docs/` in the same pull request. English and Japanese documents (`*.md` and `*.ja.md`) change together.
 
-CI checks the title, the `Closes` lines, the branch name, that no commit carries a generated trailer, and that a changed `*.md` and its `*.ja.md` change together (`pr-check`), and runs type checking, the build, and tests (`ci`). The tests also fail when `bench/baseline.json` does not describe the current `model/model.json`, or when a corpus or a `.env` file is tracked by git. The `main` ruleset requires both to pass and blocks direct pushes.
+CI checks the title, the `Closes` lines, the branch name, and that a changed `*.md` and its `*.ja.md` change together (`pr-check`), and runs type checking, the build, and tests (`ci`). The tests also fail when `bench/baseline.json` does not describe the current `model/model.json`, or when a corpus or a `.env` file is tracked by git. The `main` ruleset requires both to pass and blocks direct pushes.
 
 ## Releases
 

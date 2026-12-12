@@ -15,7 +15,7 @@ Instructions for agents developing this repository. Conventions for issues, bran
 ## Finishing
 
 1. Check every Done when item and report each one with its result.
-2. Before every commit, propose the message and let the user choose it.
+2. Before every commit, propose the message and let the user choose it. Add no trailers such as `Co-Authored-By`.
 
 ## Never
 
