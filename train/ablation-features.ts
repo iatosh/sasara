@@ -12,8 +12,10 @@ import {
   type DevSet,
   fitPrepared,
   loadAlignedGold,
+  type PreparedTraining,
   prepareTraining,
   serializeFit,
+  type UpdateRule,
 } from './train.js'
 
 /**
@@ -26,6 +28,10 @@ import {
  *   pairs         every pair of first-order features
  *   hash<bits>    train in a 2^bits hashed space, Int8 weights
  *   baseline      nothing (the features of 0.2.0, string-keyed JSON)
+ *   pa<C>         passive-aggressive PA-I updates with aggressiveness C (issue #25), e.g. pa0.001, paInf
+ *   pa2_<C>       PA-II updates
+ *   margin<m>     perceptron updates while y * score < m
+ *   epochs<n>     n epochs instead of 20 (the best epoch on dev is kept either way)
  *
  * Every run uses the production settings otherwise (20 epochs, surface threshold k=3) and
  * seeds 1, 2, 3. UAS is on gold bunsetsu boundaries, decoded the way `npm run bench` decodes
@@ -42,19 +48,34 @@ interface Config {
   name: string
   features: FeatureOptions
   hashBits?: number
+  update?: UpdateRule
+  epochs?: number
 }
+
+const NUMBER = '(?:Inf|\\d+(?:\\.\\d+)?(?:e-?\\d+)?)'
+const toNumber = (text: string): number =>
+  text === 'Inf' ? Number.POSITIVE_INFINITY : Number(text)
 
 export function parseConfig(name: string): Config {
   const features: FeatureOptions = {}
   let hashBits: number | undefined
+  let update: UpdateRule | undefined
+  let epochs: number | undefined
   for (const part of name.split('+')) {
     if (part === 'baseline') continue
     else if (part === 'next') features.nextCandidate = true
     else if (part === 'pairs') features.allPairs = true
     else if (/^hash\d+$/.test(part)) hashBits = Number(part.slice(4))
+    else if (/^epochs\d+$/.test(part)) epochs = Number(part.slice(6))
+    else if (new RegExp(`^pa2_${NUMBER}$`).test(part))
+      update = { kind: 'pa2', c: toNumber(part.slice(4)) }
+    else if (new RegExp(`^pa${NUMBER}$`).test(part))
+      update = { kind: 'pa1', c: toNumber(part.slice(2)) }
+    else if (new RegExp(`^margin${NUMBER}$`).test(part))
+      update = { kind: 'margin-perceptron', margin: toNumber(part.slice(6)) }
     else throw new Error(`unknown configuration part "${part}" in "${name}"`)
   }
-  return { name, features, hashBits }
+  return { name, features, hashBits, update, epochs }
 }
 
 function uasOf(model: ScoringModel, set: DevSet): number {
@@ -100,14 +121,24 @@ async function main(): Promise<void> {
   )
   console.log('|---|---|---|---|---|---|---|')
 
+  const preparedByKey = new Map<string, PreparedTraining>()
+
   for (const config of configs) {
     const started = Date.now()
-    const prepared = prepareTraining(trainGold, {
-      epochs: EPOCHS,
-      surfaceFilter,
-      features: config.features,
-      hashBits: config.hashBits,
-    })
+    const key = JSON.stringify([config.features, config.hashBits])
+    const shared =
+      preparedByKey.get(key) ??
+      prepareTraining(trainGold, {
+        epochs: EPOCHS,
+        surfaceFilter,
+        features: config.features,
+        hashBits: config.hashBits,
+      })
+    preparedByKey.set(key, shared)
+    const prepared: PreparedTraining = {
+      ...shared,
+      options: { ...shared.options, epochs: config.epochs ?? EPOCHS, update: config.update },
+    }
     const runs: Array<{
       seed: number
       dev: number
@@ -117,6 +148,8 @@ async function main(): Promise<void> {
       bytes: number
       valid: boolean
       epoch: number
+      devBeforeStorage: number
+      devAfterStorage: number
     }> = []
     for (const seed of SEEDS) {
       const fit = fitPrepared(prepared, dev, seed)
@@ -132,11 +165,15 @@ async function main(): Promise<void> {
         bytes: serializeFit(fit).length,
         valid: allValid(model, dev),
         epoch: fit.bestEpoch,
+        devBeforeStorage: fit.bestDevUAS,
+        devAfterStorage: fit.prunedDevUAS,
       })
       const r = runs[runs.length - 1]!
       console.error(
         `${config.name} seed=${seed}: dev=${(r.dev * 100).toFixed(2)} test=${(r.test * 100).toFixed(2)} ` +
-          `pud=${(r.pud * 100).toFixed(2)} weights=${r.weights} bytes=${r.bytes} epoch=${r.epoch} valid=${r.valid}`,
+          `pud=${(r.pud * 100).toFixed(2)} weights=${r.weights} bytes=${r.bytes} epoch=${r.epoch} valid=${r.valid} ` +
+          `dev(training-time decode, before/after quantization or pruning)=` +
+          `${(r.devBeforeStorage * 100).toFixed(2)}/${(r.devAfterStorage * 100).toFixed(2)}`,
       )
     }
     const mean = (pick: (r: (typeof runs)[number]) => number): number =>
