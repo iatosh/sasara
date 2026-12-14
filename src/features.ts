@@ -1,4 +1,3 @@
-import { type SurfaceTable, surfaceFilterOf } from './surface.js'
 import type { Bunsetsu, KuromojiToken } from './types.js'
 
 const FUNCTION_POS = new Set(['助詞', '助動詞'])
@@ -94,8 +93,7 @@ export interface FeatureOptions {
   nextCandidate?: boolean
   /** 一次素性のすべての対(CaboCha / Lindera と同じ)。 */
   allPairs?: boolean
-  /** あれば、この表に無い表層形を表層形素性で1つの値にまとめる(学習時の低頻度語の扱いと同じ)。 */
-  rareSurface?: SurfaceTable
+  posDetail?: boolean
 }
 
 /** 一次素性(first)と、手で選んだ組み合わせ素性(conj)。対の展開は first にだけ掛かる。 */
@@ -128,9 +126,7 @@ export function extractFeatureParts(
     throw new Error(`bunsetsu index out of range: dep=${depIndex} head=${headIndex}`)
   }
 
-  const surf =
-    surfaceFilter ??
-    (options.rareSurface ? surfaceFilterOf(options.rareSurface) : (raw: string) => raw)
+  const surf = surfaceFilter ?? ((raw: string) => raw)
 
   const depHead = headToken(dep)
   const depTail = tailToken(dep)
@@ -188,6 +184,15 @@ export function extractFeatureParts(
       `next_cand_particle=${nc ? particleSurface(nc) : 'NONE'}`,
       `next_cand_tail_conj=${nc ? tailToken(nc).conjugated_form : 'NONE'}`,
       `head_comma=${trailingPunctType(head) === '読点'}`,
+    )
+  }
+
+  if (options.posDetail) {
+    first.push(
+      `dep_pos1=${depHead.pos}-${depHead.pos_detail_1}`,
+      `dep_tail_pos1=${depTail.pos}-${depTail.pos_detail_1}`,
+      `head_pos1=${headHead.pos}-${headHead.pos_detail_1}`,
+      `head_tail_pos1=${headTail.pos}-${headTail.pos_detail_1}`,
     )
   }
 

@@ -6,7 +6,7 @@ import { decodeHeads } from '../src/inference.js'
 import { HashedModel, LinearModel, type ScoringModel } from '../src/model.js'
 import { validateParse } from '../src/parser.js'
 import type { Bunsetsu } from '../src/types.js'
-import { buildFrequencyFilter, buildSurfaceTable, SURFACE_TABLE_BITS } from './surface-filter.js'
+import { buildFrequencyFilter } from './surface-filter.js'
 import {
   computeUAS,
   type DevSet,
@@ -33,28 +33,23 @@ import {
  *   margin<m>     perceptron updates while y * score < m
  *   epochs<n>     n epochs instead of 20 (the best epoch on dev is kept either way)
  *
- * and, for issue #20, at most one part that says what happens to rare surface forms:
- *   rare<k>       forms seen fewer than k times in train share one value, in training and at
- *                 inference: the model carries the table (rare<k>b<bits> sets its size)
- *   raw           every surface form is used as it is
- *   collapse<k>   the forms are collapsed in training only (the models up to 0.4.0)
- *   (none)        the production setting, rare3
+ *   posdetail     the POS subcategory of the head and tail tokens of both bunsetsu
+ *   collapse<k>   surface forms seen fewer than k times in train share one value, in training
+ *                 only (the models up to 0.4.0, issue #20); without it every form is used as it is
  *
- *   npx tsx train/ablation-features.ts pairs+next+hash18+collapse3 pairs+next+hash18+raw pairs+next+hash18+rare3
+ *   npx tsx train/ablation-features.ts pairs+next+posdetail+hash18+pa5e-4+epochs60
  *
- * Every run uses the production settings otherwise (20 epochs) and seeds 1, 2, 3. UAS is on
+ * Every run uses seeds 1, 2, 3 (ABLATION_SEEDS=4,5,6 overrides them). UAS is on
  * gold bunsetsu boundaries, decoded the way `npm run bench` decodes (the written model and
  * nothing else). Choices are made on GSD dev; test and PUD are
  * printed for the record only. Set ABLATION_OUT to append one JSON line per configuration.
  * The dropped parts of the experiment (between, lexical, conjunctions, candidate ranking)
  * are on branch issue-4-dropped-experiments.
  */
-const SEEDS = [1, 2, 3]
-const SURFACE_THRESHOLD_K = 3
+const SEEDS = process.env.ABLATION_SEEDS?.split(",").map(Number) ?? [1, 2, 3]
 const EPOCHS = 20
 
 type Surface =
-  | { kind: 'rare'; k: number; bits: number }
   | { kind: 'raw' }
   | { kind: 'collapse'; k: number }
 
@@ -74,18 +69,15 @@ const toNumber = (text: string): number =>
 export function parseConfig(name: string): Config {
   const features: FeatureOptions = {}
   let hashBits: number | undefined
-  let surface: Surface = { kind: 'rare', k: SURFACE_THRESHOLD_K, bits: SURFACE_TABLE_BITS }
+  let surface: Surface = { kind: 'raw' }
   let update: UpdateRule | undefined
   let epochs: number | undefined
   for (const part of name.split('+')) {
-    const rare = /^rare(\d+)(?:b(\d+))?$/.exec(part)
     if (part === 'baseline') continue
     else if (part === 'next') features.nextCandidate = true
     else if (part === 'pairs') features.allPairs = true
+    else if (part === 'posdetail') features.posDetail = true
     else if (/^hash\d+$/.test(part)) hashBits = Number(part.slice(4))
-    else if (rare) {
-      surface = { kind: 'rare', k: Number(rare[1]), bits: Number(rare[2] ?? SURFACE_TABLE_BITS) }
-    } else if (part === 'raw') surface = { kind: 'raw' }
     else if (/^collapse\d+$/.test(part)) surface = { kind: 'collapse', k: Number(part.slice(8)) }
     else if (/^epochs\d+$/.test(part)) epochs = Number(part.slice(6))
     else if (new RegExp(`^pa2_${NUMBER}$`).test(part))
@@ -146,10 +138,6 @@ async function main(): Promise<void> {
   for (const config of configs) {
     const started = Date.now()
     const { surface } = config
-    const features = { ...config.features }
-    if (surface.kind === 'rare') {
-      features.rareSurface = buildSurfaceTable(trainGold, surface.k, surface.bits)
-    }
     const key = JSON.stringify([config.features, config.hashBits, surface])
     const shared =
       preparedByKey.get(key) ??
@@ -157,7 +145,7 @@ async function main(): Promise<void> {
         epochs: EPOCHS,
         surfaceFilter:
           surface.kind === 'collapse' ? buildFrequencyFilter(trainGold, surface.k) : undefined,
-        features,
+        features: config.features,
         hashBits: config.hashBits,
       })
     preparedByKey.set(key, shared)
