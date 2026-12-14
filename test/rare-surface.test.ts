@@ -72,6 +72,21 @@ describe('a rare surface form in training and in parse()', () => {
     expect(scored).toContainEqual(trained)
     expect(seen.filter((f) => f.includes('<RARE>'))).toEqual([])
   })
+
+  it('gives the rare form a weight of its own when training', () => {
+    const rareFirst = sentence(['珍獣', '猫', '魚'], [2, 2, null])
+    const dev: DevSet = {
+      bunsetsu: [rareFirst, COMMON],
+      goldHeads: [
+        [2, 2, null],
+        [1, 2, null],
+      ],
+    }
+    const fit = fitPrepared(prepareTraining([rareFirst, COMMON], { epochs: 40 }), dev, 1)
+    const keys = Object.keys(fit.linear?.weights ?? {})
+    expect(keys).toContain('dep_surface=珍獣')
+    expect(keys.filter((k) => k.includes('<RARE>'))).toEqual([])
+  })
 })
 
 describe('dev UAS reported by training', () => {

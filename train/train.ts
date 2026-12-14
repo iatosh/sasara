@@ -645,10 +645,7 @@ export function choosePruneThreshold(
 
 export interface TrainOptions {
   epochs: number
-  /**
-   * 学習時の素性抽出だけに掛かる実験用のフィルタ。モデルには入らず、dev の評価と推論は使わない。
-   * 推論でも効かせるなら features.rareSurface を使う。
-   */
+  /** 学習時の素性抽出だけに掛かる実験用のフィルタ。モデルには入らず、dev の評価と推論は使わない。 */
   surfaceFilter?: SurfaceFilter
   seed?: number
   trainGoldOverride?: Bunsetsu[][]

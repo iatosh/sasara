@@ -1,7 +1,7 @@
 import { appendFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { FeatureOptions, SurfaceFilter } from '../src/features.js'
+import type { FeatureOptions } from '../src/features.js'
 import { decodeHeads } from '../src/inference.js'
 import { HashedModel, LinearModel, type ScoringModel } from '../src/model.js'
 import { validateParse } from '../src/parser.js'
@@ -46,7 +46,7 @@ import {
  * The dropped parts of the experiment (between, lexical, conjunctions, candidate ranking)
  * are on branch issue-4-dropped-experiments.
  */
-const SEEDS = process.env.ABLATION_SEEDS?.split(",").map(Number) ?? [1, 2, 3]
+const SEEDS = process.env.ABLATION_SEEDS?.split(',').map(Number) ?? [1, 2, 3]
 const EPOCHS = 20
 
 type Surface =
