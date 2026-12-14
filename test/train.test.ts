@@ -4,7 +4,9 @@ import {
   deriveOracleExamples,
   mulberry32,
   shuffle,
+  updateStep,
 } from '../train/train.js'
+import { parseConfig } from '../train/ablation-features.js'
 import type { Bunsetsu, KuromojiToken } from '../src/types.js'
 
 function fakeGold(heads: Array<number | null>): Bunsetsu[] {
@@ -81,5 +83,88 @@ describe('choosePruneThreshold', () => {
 
   it('throws when no candidate fits the budget', () => {
     expect(() => choosePruneThreshold(candidates, 0.844, 1000)).toThrow(/budget/)
+  })
+})
+
+describe('updateStep', () => {
+  it('perceptron: steps by the label only when the sign is wrong, and treats a score of 0 as negative', () => {
+    const rule = { kind: 'perceptron' } as const
+    expect(updateStep(rule, 1, -0.5, 10)).toBe(1)
+    expect(updateStep(rule, -1, 0.5, 10)).toBe(-1)
+    expect(updateStep(rule, 1, 0.5, 10)).toBe(0)
+    expect(updateStep(rule, -1, -0.5, 10)).toBe(0)
+    expect(updateStep(rule, 1, 0, 10)).toBe(1)
+    expect(updateStep(rule, -1, 0, 10)).toBe(0)
+  })
+
+  it('margin perceptron: steps by the label while the margin is below the threshold', () => {
+    const rule = { kind: 'margin-perceptron', margin: 2 } as const
+    expect(updateStep(rule, 1, 1.5, 10)).toBe(1)
+    expect(updateStep(rule, -1, -1.5, 10)).toBe(-1)
+    expect(updateStep(rule, 1, 2, 10)).toBe(0)
+    expect(updateStep(rule, -1, -2.5, 10)).toBe(0)
+  })
+
+  it('PA-I: does not update when the margin is at least 1', () => {
+    const rule = { kind: 'pa1', c: 1 } as const
+    expect(updateStep(rule, 1, 1, 10)).toBe(0)
+    expect(updateStep(rule, -1, -3, 10)).toBe(0)
+  })
+
+  it('PA-I: steps by loss / ||x||^2, which brings the margin to exactly 1', () => {
+    const rule = { kind: 'pa1', c: 1 } as const
+    const norm2 = 8
+    for (const [y, score] of [
+      [1, 0.5],
+      [1, -3],
+      [-1, 0.25],
+      [-1, -0.5],
+    ] as const) {
+      const step = updateStep(rule, y, score, norm2)
+      expect(step).toBeCloseTo((y * (1 - y * score)) / norm2, 12)
+      expect(y * (score + step * norm2)).toBeCloseTo(1, 12)
+    }
+  })
+
+  it('PA-I: caps the step at C', () => {
+    const rule = { kind: 'pa1', c: 0.01 } as const
+    expect(updateStep(rule, 1, -3, 8)).toBe(0.01)
+    expect(updateStep(rule, -1, 3, 8)).toBe(-0.01)
+    expect(updateStep(rule, 1, 0.99, 8)).toBeCloseTo(0.01 / 8, 12)
+  })
+
+  it('PA-II: steps by loss / (||x||^2 + 1 / 2C)', () => {
+    const rule = { kind: 'pa2', c: 0.25 } as const
+    expect(updateStep(rule, 1, -1, 8)).toBeCloseTo(2 / (8 + 2), 12)
+    expect(updateStep(rule, -1, 0, 8)).toBeCloseTo(-1 / (8 + 2), 12)
+    expect(updateStep(rule, 1, 1.5, 8)).toBe(0)
+  })
+})
+
+describe('parseConfig (learner parts)', () => {
+  it('leaves the update rule and the epochs unset by default', () => {
+    const config = parseConfig('pairs+next+hash18')
+    expect(config.update).toBeUndefined()
+    expect(config.epochs).toBeUndefined()
+    expect(config.hashBits).toBe(18)
+  })
+
+  it('reads pa<C>, pa2_<C>, margin<m>, and epochs<n>', () => {
+    expect(parseConfig('pairs+pa0.001').update).toEqual({ kind: 'pa1', c: 0.001 })
+    expect(parseConfig('pairs+pa1e-4').update).toEqual({ kind: 'pa1', c: 0.0001 })
+    expect(parseConfig('pairs+paInf').update).toEqual({
+      kind: 'pa1',
+      c: Number.POSITIVE_INFINITY,
+    })
+    expect(parseConfig('pairs+pa2_0.01').update).toEqual({ kind: 'pa2', c: 0.01 })
+    expect(parseConfig('pairs+margin50').update).toEqual({
+      kind: 'margin-perceptron',
+      margin: 50,
+    })
+    expect(parseConfig('pairs+pa0.001+epochs40').epochs).toBe(40)
+  })
+
+  it('rejects an unknown part', () => {
+    expect(() => parseConfig('pairs+pax')).toThrow()
   })
 })
