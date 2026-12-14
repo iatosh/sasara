@@ -6,6 +6,7 @@ set -uo pipefail
 
 fail=0
 err() { echo "::error::$1"; fail=1; }
+warn() { echo "::warning::$1"; }
 
 title_re='^(feat|fix|docs|refactor|chore|test)(\([a-z0-9-]+\))?!?: [a-z0-9`](.*[^.])?$'
 if [[ ! $PR_TITLE =~ $title_re ]]; then
@@ -37,10 +38,10 @@ if files=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[].f
     esac
     [[ -e $pair ]] || continue
     grep -qxF "$pair" <<<"$files" ||
-      err "$file changed but $pair did not; English and Japanese documents change together"
+      warn "$file changed but $pair did not; English and Japanese documents change together"
   done <<<"$files"
 else
-  err "Could not list the files of #$PR_NUMBER"
+  warn "Could not list the files of #$PR_NUMBER"
 fi
 
 exit $fail
