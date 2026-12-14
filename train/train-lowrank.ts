@@ -43,6 +43,7 @@ import {
  *
  * A configuration is a list of parts joined by "+":
  *   next, pairs, hash<bits>   the linear model, as in train/ablation-features.ts (hash<bits> is required)
+ *   posdetail                 POS subcategory of the head and tail tokens as first-order features
  *   r<rank>                   add the low-rank term; without it the row is the perceptron model itself.
  *                             r0 runs this trainer on the linear part alone
  *   frozen | joint | scratch  the linear part: the perceptron weights kept as they are, the perceptron
@@ -464,8 +465,9 @@ export function parseLowRankConfig(name: string): Config {
   const dropKinds: string[] = []
   for (const part of name.split('+')) {
     const assignment = /^([a-z0-9]+)=(.+)$/.exec(part)
-    if (part === 'next' || part === 'pairs' || /^hash\d+$/.test(part)) {
+    if (part === 'next' || part === 'pairs' || part === 'posdetail' || /^hash\d+$/.test(part)) {
       if (part === 'next') features.nextCandidate = true
+      else if (part === 'posdetail') features.posDetail = true
       else if (part === 'pairs') features.allPairs = true
       else hashBits = Number(part.slice(4))
       baseParts.push(part)

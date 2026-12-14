@@ -95,6 +95,8 @@ export interface FeatureOptions {
   allPairs?: boolean
   /** 低ランク項(issue #8)が使う、係り元側・係り先側の値を sides として付ける。 */
   sideValues?: boolean
+  /** 係り元・係り先の主辞と語尾の品詞細分類を一次素性に足す。 */
+  posDetail?: boolean
 }
 
 /** 一次素性(first)と、手で選んだ組み合わせ素性(conj)。対の展開は first にだけ掛かる。 */
@@ -193,6 +195,15 @@ export function extractFeatureParts(
       `next_cand_particle=${nc ? particleSurface(nc) : 'NONE'}`,
       `next_cand_tail_conj=${nc ? tailToken(nc).conjugated_form : 'NONE'}`,
       `head_comma=${trailingPunctType(head) === '読点'}`,
+    )
+  }
+
+  if (options.posDetail) {
+    first.push(
+      `dep_pos1=${depHead.pos}-${depHead.pos_detail_1}`,
+      `dep_tail_pos1=${depTail.pos}-${depTail.pos_detail_1}`,
+      `head_pos1=${headHead.pos}-${headHead.pos_detail_1}`,
+      `head_tail_pos1=${headTail.pos}-${headTail.pos_detail_1}`,
     )
   }
 
