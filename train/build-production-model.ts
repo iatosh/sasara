@@ -7,8 +7,7 @@ import { fitPlatt } from './calibration.js'
 import { collectArcSamples } from './collect-arc-samples.js'
 import { formatGoldCorpusStats, loadGoldCorpus } from './corpus.js'
 import { evaluate } from './evaluate.js'
-import { buildFrequencyFilter } from './surface-filter.js'
-import { loadAlignedGold, train } from './train.js'
+import { train, type UpdateRule } from './train.js'
 import {
   buildBoundarySurfaceFilter,
   CHUNKER_EPOCHS,
@@ -18,13 +17,16 @@ import {
 } from './train-chunker.js'
 
 const SEED = 1
-const SURFACE_THRESHOLD_K = 3
 /**
  * Adopted in issue #4: the next-candidate features and every pair of first-order features,
  * stored in a hashed table of 2^18 Int8 weights (the pairs do not fit in 1 MB otherwise).
+ * Adopted with issues #20 and #25: no collapsing of rare surface forms, the POS subcategory
+ * features, and passive-aggressive updates, which need more epochs than the perceptron.
  */
-const FEATURES: FeatureOptions = { nextCandidate: true, allPairs: true }
+const FEATURES: FeatureOptions = { nextCandidate: true, allPairs: true, posDetail: true }
 const HASH_BITS = 18
+const EPOCHS = 60
+const UPDATE = { kind: 'pa1', c: 5e-4 } satisfies UpdateRule
 
 async function main(): Promise<void> {
   const root = path.dirname(fileURLToPath(import.meta.url))
@@ -34,17 +36,12 @@ async function main(): Promise<void> {
   const pudPath = path.join(dataDir, 'ja_pud-ud-test.conllu')
   const devPath = path.join(dataDir, 'ja_gsd-ud-dev.conllu')
 
-  const trainPath = path.join(dataDir, 'ja_gsd-ud-train.conllu')
-
-  const trainGold = await loadAlignedGold(trainPath)
-  const surfaceFilter = buildFrequencyFilter(trainGold, SURFACE_THRESHOLD_K)
-
-  console.log(`training: k=${SURFACE_THRESHOLD_K} surface threshold, seed=${SEED}`)
+  console.log(`training: PA-I C=${UPDATE.c}, up to ${EPOCHS} epochs, seed=${SEED}`)
   const trainReport = await train(dataDir, modelOutPath, {
-    epochs: 20,
-    surfaceFilter,
+    epochs: EPOCHS,
     seed: SEED,
     features: FEATURES,
+    update: UPDATE,
     hashBits: HASH_BITS,
   })
 
@@ -90,7 +87,7 @@ async function main(): Promise<void> {
     `trained on ${trainReport.trainSentences} sentences ` +
       `(${trainReport.trainOracleDiscard.total} more dropped by the oracle check)`,
   )
-  console.log(`seed: ${SEED}, surface threshold: k=${SURFACE_THRESHOLD_K}`)
+  console.log(`seed: ${SEED}`)
   console.log(
     `best epoch: ${trainReport.bestEpoch} (dev UAS ${(trainReport.bestDevUAS * 100).toFixed(2)}%), ` +
       `prune threshold: ${trainReport.pruneThreshold}`,

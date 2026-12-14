@@ -264,6 +264,27 @@ class AveragedWeights {
   }
 }
 
+/**
+ * 重みの更新則。perceptron は符号を誤ったときだけ ±1、margin-perceptron は y*s < margin の間 ±1、
+ * pa1 / pa2 は passive-aggressive (Crammer et al. 2006) で、ヒンジ損失 max(0, 1 - y*s) が正のとき
+ * tau = min(C, loss / ||x||^2) または loss / (||x||^2 + 1/2C) だけ動かす。
+ */
+export type UpdateRule =
+  | { kind: 'perceptron' }
+  | { kind: 'margin-perceptron'; margin: number }
+  | { kind: 'pa1'; c: number }
+  | { kind: 'pa2'; c: number }
+
+/** 1事例での重みの変化量(符号つき、各素性とバイアスに足す)。0 なら更新しない。 */
+export function updateStep(rule: UpdateRule, y: 1 | -1, score: number, norm2: number): number {
+  if (rule.kind === 'perceptron') return (score > 0 ? 1 : -1) !== y ? y : 0
+  if (rule.kind === 'margin-perceptron') return y * score < rule.margin ? y : 0
+  const loss = 1 - y * score
+  if (loss <= 0) return 0
+  if (rule.kind === 'pa1') return y * Math.min(rule.c, loss / norm2)
+  return (y * loss) / (norm2 + 1 / (2 * rule.c))
+}
+
 interface Snapshot {
   bias: number
   weights: Float64Array
@@ -312,6 +333,7 @@ interface ResolvedOptions {
   features: FeatureOptions
   hashBits?: number
   maxModelBytes?: number
+  update?: UpdateRule
 }
 
 export function prepareTraining(
@@ -324,6 +346,7 @@ export function prepareTraining(
     features: options.features ?? {},
     hashBits: options.hashBits,
     maxModelBytes: options.maxModelBytes,
+    update: options.update,
   }
   const allPairs = resolved.features.allPairs === true
   const indexer: Indexer =
@@ -464,21 +487,22 @@ export interface FitResult {
   bestEpoch: number
   bestDevUAS: number
   pruneThreshold: number
-  /** 書き出したモデルと同じ重み(刈り込み・量子化後)での dev UAS。surfaceFilter つき。 */
+  /** 書き出したモデルと同じ重み(刈り込み・量子化後)を、parse() と同じ素性で解いた dev UAS。 */
   prunedDevUAS: number
   /** 0 でない重みの数。 */
   nonZeroWeights: number
 }
 
-function devUAS(model: ScoringModel, dev: DevSet, surfaceFilter?: SurfaceFilter): number {
-  const predicted = dev.bunsetsu.map((b) => decodeHeads(b, model, surfaceFilter))
+function devUAS(model: ScoringModel, dev: DevSet): number {
+  const predicted = dev.bunsetsu.map((b) => decodeHeads(b, model))
   return computeUAS(predicted, dev.goldHeads)
 }
 
 export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: number): FitResult {
   const { options, indexer } = prepared
-  const { features, surfaceFilter } = options
+  const { features } = options
   const weights = new AveragedWeights(indexer.size())
+  const rule: UpdateRule = options.update ?? { kind: 'perceptron' }
   const order = prepared.binary.map((_, i) => i)
   const rng = seed !== undefined ? mulberry32(seed) : Math.random
 
@@ -492,21 +516,28 @@ export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: numb
       for (const ex of prepared.binary[si]!) {
         weights.step++
         const y = ex.label ? 1 : -1
-        const predicted = weights.score(ex.ids) > 0 ? 1 : -1
-        if (predicted !== y) {
-          weights.updateBias(y)
-          weights.update(ex.ids, y)
+        const delta = updateStep(rule, y, weights.score(ex.ids), ex.ids.length + 1)
+        if (delta !== 0) {
+          weights.updateBias(delta)
+          weights.update(ex.ids, delta)
         }
       }
     }
 
     const snapshot = weights.averaged()
-    const uas = devUAS(snapshotModel(snapshot, indexer, features), dev, surfaceFilter)
+    const uas = devUAS(snapshotModel(snapshot, indexer, features), dev)
     if (uas > bestDevUAS) {
       bestDevUAS = uas
       bestEpoch = epoch
       best = snapshot
     }
+  }
+
+  if (rule.kind === 'pa1' || rule.kind === 'pa2') {
+    // PA の重みは 1 / ||x||^2 の桁になる。刈り込みの閾値と小数3桁の丸めが使えるよう、
+    // パーセプトロンと同じ桁に戻す(符号は変わらない)。
+    const k = prepared.featuresPerDecision + 1
+    best = { bias: best.bias * k, weights: best.weights.map((w) => w * k) }
   }
 
   if (indexer instanceof HashedIndexer) {
@@ -522,7 +553,7 @@ export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: numb
         table[i] = Math.max(-127, Math.min(127, Math.round(best.weights[i]! / scale)))
       }
       const quantized: Snapshot = { bias: best.bias, weights: Float64Array.from(table) }
-      const uas = devUAS(snapshotModel(quantized, indexer, features, scale), dev, surfaceFilter)
+      const uas = devUAS(snapshotModel(quantized, indexer, features, scale), dev)
       if (chosen === undefined || uas > chosen.uas) chosen = { uas, table, scale }
     }
     if (chosen === undefined) throw new Error('the trained model has no non-zero weight')
@@ -560,7 +591,7 @@ export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: numb
     const pruned = prune(threshold)
     return {
       threshold,
-      uas: devUAS(snapshotModel(pruned, indexer, features), dev, surfaceFilter),
+      uas: devUAS(snapshotModel(pruned, indexer, features), dev),
       bytes: Buffer.byteLength(JSON.stringify(toLinear(pruned)), 'utf-8'),
     }
   })
@@ -614,6 +645,7 @@ export function choosePruneThreshold(
 
 export interface TrainOptions {
   epochs: number
+  /** 学習時の素性抽出だけに掛かる実験用のフィルタ。モデルには入らず、dev の評価と推論は使わない。 */
   surfaceFilter?: SurfaceFilter
   seed?: number
   trainGoldOverride?: Bunsetsu[][]
@@ -622,6 +654,8 @@ export interface TrainOptions {
   /** 指定すると 2^hashBits の表にハッシュした空間で学習し、Int8 量子化したバイナリを書き出す。 */
   hashBits?: number
   maxModelBytes?: number
+  /** 重みの更新則(既定は平均化パーセプトロン)。 */
+  update?: UpdateRule
 }
 
 export interface TrainReport {
