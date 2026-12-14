@@ -93,12 +93,22 @@ export interface FeatureOptions {
   nextCandidate?: boolean
   /** 一次素性のすべての対(CaboCha / Lindera と同じ)。 */
   allPairs?: boolean
+  /** 低ランク項(issue #8)が使う、係り元側・係り先側の値を sides として付ける。 */
+  sideValues?: boolean
 }
 
 /** 一次素性(first)と、手で選んだ組み合わせ素性(conj)。対の展開は first にだけ掛かる。 */
 export interface FeatureParts {
   first: string[]
   conj: string[]
+  sides?: SideValues
+}
+
+/** 低ランク項の入力: 係り元だけで決まる値、候補係り先だけで決まる値、両者の関係で決まる値。 */
+export interface SideValues {
+  dep: string[]
+  head: string[]
+  context: string[]
 }
 
 /** 一次素性の対のキー。文字列キーのモデルと学習の書き出しが共用する。 */
@@ -186,7 +196,75 @@ export function extractFeatureParts(
     )
   }
 
+  if (options.sideValues) {
+    return { first, conj, sides: extractSideValues(bunsetsu, depIndex, headIndex, partialTree) }
+  }
   return { first, conj }
+}
+
+function posDetail(token: KuromojiToken): string {
+  return `${token.pos}-${token.pos_detail_1}`
+}
+
+/**
+ * 低ランク項(src/lowrank.ts)の値を、係り元側・係り先側・文脈に分けて抽出する。表層形は
+ * そのまま返す: 低頻度の値を <RARE> に寄せるのは、学習でも推論でもモデルの値の表(valueRow)。
+ */
+export function extractSideValues(
+  bunsetsu: readonly Bunsetsu[],
+  depIndex: number,
+  headIndex: number,
+  partialTree: PartialTree,
+): SideValues {
+  const dep = bunsetsu[depIndex]
+  const head = bunsetsu[headIndex]
+  if (dep === undefined || head === undefined) {
+    throw new Error(`bunsetsu index out of range: dep=${depIndex} head=${headIndex}`)
+  }
+  const depHead = headToken(dep)
+  const depTail = tailToken(dep)
+  const headHead = headToken(head)
+  const headTail = tailToken(head)
+  const prev = depIndex > 0 ? bunsetsu[depIndex - 1] : undefined
+  const next = headIndex < bunsetsu.length - 1 ? bunsetsu[headIndex + 1] : undefined
+
+  const depValues = [
+    `d_pos=${depHead.pos}`,
+    `d_pos1=${posDetail(depHead)}`,
+    `d_surface=${depHead.surface_form}`,
+    `d_base=${depHead.basic_form}`,
+    `d_tail_surface=${depTail.surface_form}`,
+    `d_tail_pos1=${posDetail(depTail)}`,
+    `d_tail_conj=${depTail.conjugated_form}`,
+    `d_particle=${particleSurface(dep)}`,
+    `d_punct=${trailingPunctType(dep)}`,
+    `d_prev_pos=${prev ? headToken(prev).pos : 'NONE'}`,
+  ]
+  const headValues = [
+    `h_pos=${headHead.pos}`,
+    `h_pos1=${posDetail(headHead)}`,
+    `h_surface=${headHead.surface_form}`,
+    `h_base=${headHead.basic_form}`,
+    `h_tail_surface=${headTail.surface_form}`,
+    `h_tail_pos1=${posDetail(headTail)}`,
+    `h_tail_conj=${headTail.conjugated_form}`,
+    `h_particle=${particleSurface(head)}`,
+    `h_lead_punct=${leadingPunctType(head)}`,
+    `h_punct=${trailingPunctType(head)}`,
+    `h_final=${headIndex === bunsetsu.length - 1}`,
+    `h_next_pos=${next ? headToken(next).pos : 'NONE'}`,
+    `h_next_particle=${next ? particleSurface(next) : 'NONE'}`,
+    `h_next_tail_conj=${next ? tailToken(next).conjugated_form : 'NONE'}`,
+    `h_dep_count=${partialTree.countBucket(headIndex)}`,
+  ]
+  for (const p of CORE_PARTICLES) {
+    if (partialTree.hasParticle(headIndex, p)) headValues.push(`h_has=${p}`)
+  }
+  const context = [
+    `c_distance=${distanceBucket(headIndex - depIndex)}`,
+    `c_comma=${hasCommaBetween(bunsetsu, depIndex, headIndex)}`,
+  ]
+  return { dep: depValues, head: headValues, context }
 }
 
 /**

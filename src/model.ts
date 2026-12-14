@@ -1,4 +1,15 @@
 import { type FeatureOptions, type FeatureParts, pairKey } from './features.js'
+import {
+  checkLowRank,
+  type LowRankData,
+  lowRankFromBytes,
+  lowRankFromJSON,
+  type LowRankHeader,
+  type LowRankJSON,
+  lowRankScore,
+  lowRankToBytes,
+  lowRankToJSON,
+} from './lowrank.js'
 
 /** Platt較正の係数。 P(correct) = 1 / (1 + exp(a*x + b)) */
 export interface Calibration {
@@ -37,10 +48,15 @@ export interface HashedModelData {
   calibration?: Calibration
   chunker?: LinearWeights
   features?: FeatureOptions
+  /** 低ランク項(issue #8)。あれば attach のスコアに足す。無いモデルは従来どおり。 */
+  lowRank?: LowRankData
 }
 
 /** ハッシュ版モデルの JSON 形式: 重み表を base64 の文字列で持つ(model/model.json に置ける)。 */
-export type HashedModelJSON = Omit<HashedModelData, 'table'> & { table: string }
+export type HashedModelJSON = Omit<HashedModelData, 'table' | 'lowRank'> & {
+  table: string
+  lowRank?: LowRankJSON
+}
 
 /** loadParser({ model }) が受け取れるモデル: 文字列キーの JSON、ハッシュ版の JSON、ハッシュ版のバイナリ。 */
 export type ModelInput = LinearModelData | HashedModelData | HashedModelJSON | Uint8Array
@@ -157,6 +173,10 @@ export class HashedModel implements ScoringModel {
       throw new Error(`hashed model table has ${data.table.length} weights, expected 2^${data.bits}`)
     }
     this.features = data.features ?? {}
+    if (data.lowRank) {
+      checkLowRank(data.lowRank)
+      this.features = { ...this.features, sideValues: true }
+    }
     this.chunker = data.chunker
     this.mask = data.table.length - 1
   }
@@ -182,7 +202,10 @@ export class HashedModel implements ScoringModel {
         for (let j = i + 1; j < n; j++) sum += table[pairHash(a, hashes[j]!) & mask]!
       }
     }
-    return this.data.bias + sum * this.data.scale
+    const linear = this.data.bias + sum * this.data.scale
+    const lowRank = this.data.lowRank
+    if (lowRank === undefined || parts.sides === undefined) return linear
+    return linear + lowRankScore(lowRank, parts.sides)
   }
 
   probability(x: number): number {
@@ -194,13 +217,21 @@ const MAGIC = [0x53, 0x53, 0x52, 0x48] // "SSRH"
 
 /** ハッシュ版モデルのバイナリ形式: "SSRH" + ヘッダ長(u32 LE) + JSONヘッダ(UTF-8) + Int8の重み表。 */
 export function encodeHashedModel(data: HashedModelData): Uint8Array {
-  const { table, ...header } = data
+  const { table, lowRank, ...rest } = data
+  const header: typeof rest & { lowRank?: LowRankHeader } = rest
+  let tail: Uint8Array = new Uint8Array(0)
+  if (lowRank) {
+    const { keys, vectors: _vectors, ...lowRankRest } = lowRank
+    header.lowRank = { ...lowRankRest, rows: keys.length }
+    tail = lowRankToBytes(lowRank)
+  }
   const headerBytes = new TextEncoder().encode(JSON.stringify(header))
-  const out = new Uint8Array(8 + headerBytes.length + table.length)
+  const out = new Uint8Array(8 + headerBytes.length + table.length + tail.length)
   out.set(MAGIC, 0)
   new DataView(out.buffer).setUint32(4, headerBytes.length, true)
   out.set(headerBytes, 8)
   out.set(new Uint8Array(table.buffer, table.byteOffset, table.length), 8 + headerBytes.length)
+  out.set(tail, 8 + headerBytes.length + table.length)
   return out
 }
 
@@ -213,15 +244,26 @@ export function decodeHashedModel(bytes: Uint8Array): HashedModelData {
   const headerLength = new DataView(bytes.buffer, bytes.byteOffset, bytes.length).getUint32(4, true)
   const header = JSON.parse(
     new TextDecoder().decode(bytes.subarray(8, 8 + headerLength)),
-  ) as Omit<HashedModelData, 'table'>
+  ) as Omit<HashedModelData, 'table' | 'lowRank'> & { lowRank?: LowRankHeader }
   const body = bytes.subarray(8 + headerLength)
-  return { ...header, table: new Int8Array(body.buffer, body.byteOffset, body.length) }
+  if (header.lowRank) {
+    const { lowRank, ...rest } = header
+    const size = 2 ** rest.bits
+    return {
+      ...rest,
+      table: new Int8Array(body.buffer, body.byteOffset, size),
+      lowRank: lowRankFromBytes(lowRank, body.subarray(size)),
+    }
+  }
+  const { lowRank: _none, ...plain } = header
+  return { ...plain, table: new Int8Array(body.buffer, body.byteOffset, body.length) }
 }
 
 export function hashedModelToJSON(data: HashedModelData): HashedModelJSON {
-  const { table, ...rest } = data
+  const { table, lowRank, ...rest } = data
   let binary = ''
   for (let i = 0; i < table.length; i++) binary += String.fromCharCode(table[i]! & 0xff)
+  if (lowRank) return { ...rest, table: btoa(binary), lowRank: lowRankToJSON(lowRank) }
   return { ...rest, table: btoa(binary) }
 }
 
@@ -229,7 +271,8 @@ function hashedModelFromJSON(json: HashedModelJSON): HashedModelData {
   const binary = atob(json.table)
   const table = new Int8Array(binary.length)
   for (let i = 0; i < binary.length; i++) table[i] = binary.charCodeAt(i)
-  return { ...json, table }
+  if (json.lowRank) return { ...json, table, lowRank: lowRankFromJSON(json.lowRank) }
+  return { ...json, table } as HashedModelData
 }
 
 /** どの形式のモデルデータからでも、デコーダが使うモデルを作る。 */
