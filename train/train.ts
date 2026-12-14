@@ -464,20 +464,20 @@ export interface FitResult {
   bestEpoch: number
   bestDevUAS: number
   pruneThreshold: number
-  /** 書き出したモデルと同じ重み(刈り込み・量子化後)での dev UAS。surfaceFilter つき。 */
+  /** 書き出したモデルと同じ重み(刈り込み・量子化後)を、parse() と同じ素性で解いた dev UAS。 */
   prunedDevUAS: number
   /** 0 でない重みの数。 */
   nonZeroWeights: number
 }
 
-function devUAS(model: ScoringModel, dev: DevSet, surfaceFilter?: SurfaceFilter): number {
-  const predicted = dev.bunsetsu.map((b) => decodeHeads(b, model, surfaceFilter))
+function devUAS(model: ScoringModel, dev: DevSet): number {
+  const predicted = dev.bunsetsu.map((b) => decodeHeads(b, model))
   return computeUAS(predicted, dev.goldHeads)
 }
 
 export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: number): FitResult {
   const { options, indexer } = prepared
-  const { features, surfaceFilter } = options
+  const { features } = options
   const weights = new AveragedWeights(indexer.size())
   const order = prepared.binary.map((_, i) => i)
   const rng = seed !== undefined ? mulberry32(seed) : Math.random
@@ -501,7 +501,7 @@ export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: numb
     }
 
     const snapshot = weights.averaged()
-    const uas = devUAS(snapshotModel(snapshot, indexer, features), dev, surfaceFilter)
+    const uas = devUAS(snapshotModel(snapshot, indexer, features), dev)
     if (uas > bestDevUAS) {
       bestDevUAS = uas
       bestEpoch = epoch
@@ -522,7 +522,7 @@ export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: numb
         table[i] = Math.max(-127, Math.min(127, Math.round(best.weights[i]! / scale)))
       }
       const quantized: Snapshot = { bias: best.bias, weights: Float64Array.from(table) }
-      const uas = devUAS(snapshotModel(quantized, indexer, features, scale), dev, surfaceFilter)
+      const uas = devUAS(snapshotModel(quantized, indexer, features, scale), dev)
       if (chosen === undefined || uas > chosen.uas) chosen = { uas, table, scale }
     }
     if (chosen === undefined) throw new Error('the trained model has no non-zero weight')
@@ -560,7 +560,7 @@ export function fitPrepared(prepared: PreparedTraining, dev: DevSet, seed?: numb
     const pruned = prune(threshold)
     return {
       threshold,
-      uas: devUAS(snapshotModel(pruned, indexer, features), dev, surfaceFilter),
+      uas: devUAS(snapshotModel(pruned, indexer, features), dev),
       bytes: Buffer.byteLength(JSON.stringify(toLinear(pruned)), 'utf-8'),
     }
   })
@@ -614,6 +614,10 @@ export function choosePruneThreshold(
 
 export interface TrainOptions {
   epochs: number
+  /**
+   * 学習時の素性抽出だけに掛かる実験用のフィルタ。モデルには入らず、dev の評価と推論は使わない。
+   * 推論でも効かせるなら features.rareSurface を使う。
+   */
   surfaceFilter?: SurfaceFilter
   seed?: number
   trainGoldOverride?: Bunsetsu[][]

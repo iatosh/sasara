@@ -7,7 +7,7 @@ import { fitPlatt } from './calibration.js'
 import { collectArcSamples } from './collect-arc-samples.js'
 import { formatGoldCorpusStats, loadGoldCorpus } from './corpus.js'
 import { evaluate } from './evaluate.js'
-import { buildFrequencyFilter } from './surface-filter.js'
+import { buildSurfaceTable } from './surface-filter.js'
 import { loadAlignedGold, train } from './train.js'
 import {
   buildBoundarySurfaceFilter,
@@ -37,14 +37,13 @@ async function main(): Promise<void> {
   const trainPath = path.join(dataDir, 'ja_gsd-ud-train.conllu')
 
   const trainGold = await loadAlignedGold(trainPath)
-  const surfaceFilter = buildFrequencyFilter(trainGold, SURFACE_THRESHOLD_K)
+  const rareSurface = buildSurfaceTable(trainGold, SURFACE_THRESHOLD_K)
 
   console.log(`training: k=${SURFACE_THRESHOLD_K} surface threshold, seed=${SEED}`)
   const trainReport = await train(dataDir, modelOutPath, {
     epochs: 20,
-    surfaceFilter,
     seed: SEED,
-    features: FEATURES,
+    features: { ...FEATURES, rareSurface },
     hashBits: HASH_BITS,
   })
 

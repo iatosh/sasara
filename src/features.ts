@@ -1,3 +1,4 @@
+import { type SurfaceTable, surfaceFilterOf } from './surface.js'
 import type { Bunsetsu, KuromojiToken } from './types.js'
 
 const FUNCTION_POS = new Set(['助詞', '助動詞'])
@@ -93,6 +94,8 @@ export interface FeatureOptions {
   nextCandidate?: boolean
   /** 一次素性のすべての対(CaboCha / Lindera と同じ)。 */
   allPairs?: boolean
+  /** あれば、この表に無い表層形を表層形素性で1つの値にまとめる(学習時の低頻度語の扱いと同じ)。 */
+  rareSurface?: SurfaceTable
 }
 
 /** 一次素性(first)と、手で選んだ組み合わせ素性(conj)。対の展開は first にだけ掛かる。 */
@@ -125,7 +128,9 @@ export function extractFeatureParts(
     throw new Error(`bunsetsu index out of range: dep=${depIndex} head=${headIndex}`)
   }
 
-  const surf = surfaceFilter ?? ((raw: string) => raw)
+  const surf =
+    surfaceFilter ??
+    (options.rareSurface ? surfaceFilterOf(options.rareSurface) : (raw: string) => raw)
 
   const depHead = headToken(dep)
   const depTail = tailToken(dep)
