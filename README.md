@@ -153,7 +153,8 @@ cat sentences.txt | npx sasara -f json         # from standard input, one senten
 | UD_Japanese-GSD test | 87.60% | 98.45% | 82.19% |
 | UD_Japanese-PUD (another domain) | 88.28% | 98.89% | 85.12% |
 
-- Head accuracy is measured with gold bunsetsu given. The last column chunks and parses raw text
+- Head accuracy is measured with gold bunsetsu given
+- The last column chunks and parses raw text
 - Speed is 0.2 ms or less per sentence on an Apple M5 Pro with Node.js 26. About two thirds of that is morphological analysis and chunking
 - How these are measured, the error breakdown, calibration of the confidence, and the record of experiments are in [docs/evaluation.md](./docs/evaluation.md)
 - How it works is in [docs/algorithm.md](./docs/algorithm.md)
@@ -175,7 +176,8 @@ npm run bench -- --compare bench/baseline.json                    # accuracy, si
 ```
 
 - Conventions for issues, branches, pull requests, and commits: [CONTRIBUTING.md](./CONTRIBUTING.md)
-- Rebuild the model with `npx tsx train/build-production-model.ts`. How the extra training data is made: [train/silver/README.md](./train/silver/README.md)
+- Rebuilding the model: `npx tsx train/build-production-model.ts`
+- How the extra training data is made: [train/silver/README.md](./train/silver/README.md)
 
 ## License
 

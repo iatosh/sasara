@@ -14,11 +14,11 @@ npx sasara "太郎は花子に本を渡した。"
 
 ## 特徴
 
-- **小さい**：学習済みモデルは約 460 KB（gzip 後 約 270 KB）。ニューラルネットワークは使いません
+- **小さい**：約 460 KB（gzip 後 約 270 KB）の学習済みモデル。ニューラルネットワーク不使用
 - **速い**：1 文あたり 0.2 ms 以下（形態素解析込み）
-- **信頼度付き**：係り先ごとに、その判定が正しい確率を返せます
-- **どこでも動く**：Node.js、ブラウザ、ESM、CommonJS。型定義を同梱
-- **依存は 1 つ**：形態素解析の [kuromojin](https://github.com/azu/kuromojin)（IPAdic）だけ
+- **信頼度付き**：係り先ごとに、その判定が正しい確率
+- **どこでも動く**：Node.js、ブラウザ、ESM、CommonJS に対応。型定義同梱
+- **依存は 1 つ**：形態素解析の [kuromojin](https://github.com/azu/kuromojin)（IPAdic）のみ
 
 ## インストール
 
@@ -88,8 +88,8 @@ const model = await fetch('/assets/model.json').then((r) => r.json())
 const parser = await loadParser({ model, dicPath: '/assets/dict/' })
 ```
 
-- モデルはパッケージの `sasara/model/model.json` です。ビルド時にアセットとしてコピーしてください
-- `dicPath` は kuromoji の辞書ファイル（`.dat.gz`）を置いた場所です
+- モデル：パッケージの `sasara/model/model.json`。ビルド時にアセットとしてコピー
+- `dicPath`：kuromoji の辞書ファイル（`.dat.gz`）の配置場所
 
 ## API
 
@@ -153,17 +153,18 @@ cat sentences.txt | npx sasara -f json         # 標準入力から、1 行を 1
 | UD_Japanese-GSD test | 87.60% | 98.45% | 82.19% |
 | UD_Japanese-PUD（別ドメイン） | 88.28% | 98.89% | 85.12% |
 
-- 係り先の正解率は、正解の文節を与えたときの値です。右端の列は、生の文から文節分割と解析を続けて行ったときの値です
-- 速度は Apple M5 Pro、Node.js 26 で、1 文あたり 0.2 ms 以下です。その約 3 分の 2 は形態素解析と文節分割です
-- 測り方、誤りの内訳、信頼度の較正、実験の記録は [docs/evaluation.ja.md](./docs/evaluation.ja.md) にあります
-- 仕組みは [docs/algorithm.ja.md](./docs/algorithm.ja.md) にあります
+- 係り先の正解率：正解の文節を与えたときの値
+- 右端の列：生の文から文節分割と解析を続けて行ったときの値
+- 速度：Apple M5 Pro、Node.js 26 で 1 文あたり 0.2 ms 以下。うち約 3 分の 2 は形態素解析と文節分割
+- 測り方、誤りの内訳、信頼度の較正、実験の記録：[docs/evaluation.ja.md](./docs/evaluation.ja.md)
+- 仕組み：[docs/algorithm.ja.md](./docs/algorithm.ja.md)
 
 ## 知っておくこと
 
-- 文節の定義は UD_Japanese-GSD に従います。京大コーパス系（CaboCha、KNP）とは切り方が一部異なります
-- 係り先は必ず右側の文節です。交差する係り受けは出力しません
-- 形態素解析は kuromoji と IPAdic に固定です。別の辞書のトークン列には対応していません
-- 学習データは主にニュース、Web、Wikipedia の文章です。話し言葉や専門的な文書では精度が下がります
+- 文節の定義：UD_Japanese-GSD に準拠。京大コーパス系（CaboCha、KNP）とは一部異なる切り方
+- 係り先：必ず右側の文節。交差する係り受けは出力対象外
+- 形態素解析：kuromoji と IPAdic に固定。別の辞書のトークン列は非対応
+- 学習データ：主にニュース、Web、Wikipedia の文章。話し言葉や専門的な文書では精度が低下
 
 ## 開発
 
@@ -174,18 +175,19 @@ npx tsx train/download-gsd.ts && npx tsx train/download-pud.ts   # 評価デー�
 npm run bench -- --compare bench/baseline.json                    # 精度・大きさ・速度を基準と比べる
 ```
 
-- issue、branch、PR、commit の決まりは [CONTRIBUTING.md](./CONTRIBUTING.md)
-- モデルの作り直しは `npx tsx train/build-production-model.ts`。追加の学習データの作り方は [train/silver/README.md](./train/silver/README.md)
+- issue、branch、PR、commit の決まり：[CONTRIBUTING.md](./CONTRIBUTING.md)
+- モデルの作り直し：`npx tsx train/build-production-model.ts`
+- 追加の学習データの作り方：[train/silver/README.md](./train/silver/README.md)
 
 ## ライセンス
 
 - コード：[MIT](./LICENSE)
-- モデル（`model/model.json`）：**CC BY-SA 4.0**。商用利用できます。再配布や改変をするときは、下の 2 つへの帰属表示と、同じライセンスでの公開が必要です
+- モデル（`model/model.json`）：**CC BY-SA 4.0**。商用利用可。再配布や改変の際は、下の 2 つへの帰属表示と、同じライセンスでの公開が必要
   - [UD_Japanese-GSD](https://github.com/UniversalDependencies/UD_Japanese-GSD)（CC BY-SA 4.0）
   - 日本語 Wikipedia の本文（CC BY-SA 4.0。2023-11-01 のダンプ、[`wikimedia/wikipedia`](https://huggingface.co/datasets/wikimedia/wikipedia)）
 
 学習データの詳細:
 
-- Wikipedia の文には、[GiNZA](https://github.com/megagonlabs/ginza) 5 の `ja_ginza_electra`（MIT、Megagon Labs）で自動的にラベルを付けました
-- 配布物に含まれるのは学習した重みだけです。Wikipedia の本文とラベルは含みません
-- 評価には [UD_Japanese-PUD](https://github.com/UniversalDependencies/UD_Japanese-PUD)（CC BY-SA 3.0）も使っています。配布物には含みません
+- Wikipedia の文のラベル：[GiNZA](https://github.com/megagonlabs/ginza) 5 の `ja_ginza_electra`（MIT、Megagon Labs）による自動付与
+- 配布物：学習した重みのみ。Wikipedia の本文とラベルは非同梱
+- 評価用：[UD_Japanese-PUD](https://github.com/UniversalDependencies/UD_Japanese-PUD)（CC BY-SA 3.0）。非同梱
