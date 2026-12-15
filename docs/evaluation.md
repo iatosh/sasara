@@ -4,9 +4,11 @@
 
 ## Dataset and conventions
 
-Trained on UD_Japanese-GSD (7,024 of its 7,050 training sentences), evaluated on the GSD test set (542 of 543 sentences) and on UD_Japanese-PUD (an out-of-domain parallel corpus of news and Wikipedia text; 993 of 1,000 sentences).
+Trained on UD_Japanese-GSD (7,024 of its 7,050 training sentences) and on 48,201 sentences of Japanese Wikipedia labeled automatically by another parser (silver data), evaluated on the GSD test set (542 of 543 sentences) and on UD_Japanese-PUD (an out-of-domain parallel corpus of news and Wikipedia text; 993 of 1,000 sentences).
 
-Training and every score below read the same gold, converted from the treebank as described in [Gold conversion](#gold-conversion). The trained `model.json` is 461,781 bytes (233,982 bytes gzipped): the parser weights as a table of 2^18 Int8 values, base64-encoded, and 112,034 bytes of chunker weights.
+The silver data is 50,000 sentences of Japanese Wikipedia (the 20231101 dump as distributed in the Hugging Face dataset `wikimedia/wikipedia`, text under CC BY-SA 4.0), labeled by GiNZA 5 with the model `ja_ginza_electra` (MIT license, Megagon Labs). Sentences whose text appears in GSD or PUD were removed before labeling, and 48,201 of the 50,000 survive the [gold conversion](#gold-conversion). The Wikipedia text and the labels are not redistributed; only the trained weights are. The measurements behind this choice are in [Silver data from a stronger parser (#3)](#silver-data-from-a-stronger-parser-3).
+
+Training and every score below read the same gold, converted from the treebank as described in [Gold conversion](#gold-conversion). The trained `model.json` is 461,782 bytes (268,467 bytes gzipped): the parser weights as a table of 2^18 Int8 values, base64-encoded, and 112,034 bytes of chunker weights.
 
 > [!NOTE]
 > Numbers published for 0.2.0 and earlier (GSD test UAS 83.31%, boundary F1 87.15%, end-to-end F1 42.83%) were measured on different sentences and against a different gold: sentences with a bunsetsu boundary inside a kuromoji token were left out of UAS and boundary F1 (507 of 543 on GSD test), and coordination pointed left, which the parser can never produce. They are not comparable with the numbers here. Measured on the gold used here, the 0.2.0 model scores 83.24% UAS and 43.74% end-to-end F1 on GSD test.
@@ -37,8 +39,8 @@ A sentence whose converted tree still breaks a constraint of the parser (a head 
 
 | Dataset | UAS (head accuracy, root excluded) | Bunsetsu boundary F1 |
 |---|---|---|
-| GSD test | **86.74%** | 98.45% (P=98.29% / R=98.61%) |
-| PUD (out-of-domain) | **87.27%** | 98.89% (P=98.72% / R=99.07%) |
+| GSD test | **87.60%** | 98.45% (P=98.29% / R=98.61%) |
+| PUD (out-of-domain) | **88.28%** | 98.89% (P=98.72% / R=99.07%) |
 
 > [!IMPORTANT]
 > UAS is measured against gold bunsetsu segmentation, i.e. it is the accuracy of the attachment parser alone. Boundary F1 is a separate metric for the default chunker (see [Chunker](#chunker)). End-to-end accuracy (automatic chunking followed by parsing) is lower than either number, since it compounds both error sources.
@@ -49,8 +51,8 @@ What a caller of `parse()` gets: the raw text is tokenized, chunked automaticall
 
 | Dataset | Sentences | Precision | Recall | F1 |
 |---|---|---|---|---|
-| GSD test | 542 | 81.33% | 81.60% | **81.46%** |
-| PUD (out-of-domain) | 993 | 83.94% | 84.24% | **84.09%** |
+| GSD test | 542 | 82.06% | 82.33% | **82.19%** |
+| PUD (out-of-domain) | 993 | 84.96% | 85.27% | **85.12%** |
 
 - A predicted dependency is correct when its dependent span and its head span both equal gold bunsetsu spans, and the gold dependent attaches to that gold head.
 - Precision is correct dependencies over predicted non-root bunsetsu; recall is correct dependencies over gold non-root bunsetsu.
@@ -64,10 +66,10 @@ Two chunkers were compared on GSD dev (issue #2). The parser weights are the sam
 
 | Chunker | Boundary F1 | End-to-end F1 | Added to the model |
 |---|---|---|---|
-| Rules of 0.2.0 (independent words start a bunsetsu) | 87.87% | 48.62% | 0 |
-| Rules (`chunk()`) | 97.94% | 81.83% | 0 |
-| Learned boundary classifier, seeds 1, 2, 3: mean [min-max] | 98.43% [98.41-98.45] | 82.61% [82.42-82.73] | 97,572 bytes [65,952-128,043] |
-| Learned boundary classifier with the rule decision as a feature: mean [min-max] | **98.63%** [98.61-98.67] | **83.66%** [83.45-83.88] | 78,154 bytes [56,892-112,034] |
+| Rules of 0.2.0 (independent words start a bunsetsu) | 87.87% | 49.02% | 0 |
+| Rules (`chunk()`) | 97.94% | 82.46% | 0 |
+| Learned boundary classifier, seeds 1, 2, 3: mean [min-max] | 98.43% [98.41-98.45] | 83.20% [82.97-83.36] | 97,572 bytes [65,952-128,043] |
+| Learned boundary classifier with the rule decision as a feature: mean [min-max] | **98.63%** [98.61-98.67] | **84.30%** [84.09-84.46] | 78,154 bytes [56,892-112,034] |
 
 - **Rules** are the eight rules in [algorithm.md](./algorithm.md#chunking). They are deterministic and add nothing to the model. `npx tsx train/ablation-chunker.ts` prints what each rule contributes.
 - **The learned chunker** is an averaged perceptron that decides, for each token, whether it starts a bunsetsu. `npx tsx train/train-chunker.ts` trains it with three seeds and prints the comparison.
@@ -77,17 +79,17 @@ On the other datasets, which played no part in the choice:
 
 | Dataset | Rules: boundary F1 | Rules: end-to-end F1 | Default: boundary F1 | Default: end-to-end F1 |
 |---|---|---|---|---|
-| GSD test | 97.67% | 78.58% | 98.45% | 81.46% |
-| PUD (out-of-domain) | 98.24% | 81.96% | 98.89% | 84.09% |
+| GSD test | 97.67% | 79.41% | 98.45% | 82.19% |
+| PUD (out-of-domain) | 98.24% | 82.87% | 98.89% | 85.12% |
 
 ## Speed
 
 | Stage | Throughput | Per sentence |
 |---|---|---|
-| `parse()` end-to-end (tokenize + chunk + decode) | **9,359 ± 118 sent/s** (216,884 tok/s) | 0.107 ms |
-| Attachment decoding only (`decodeShiftReduce`) | 28,502 ± 246 sent/s (660,789 tok/s) | 0.035 ms |
+| `parse()` end-to-end (tokenize + chunk + decode) | **6,072 ± 82 sent/s** (140,735 tok/s) | 0.165 ms |
+| Attachment decoding only (`decodeShiftReduce`) | 18,462 ± 293 sent/s (427,979 tok/s) | 0.054 ms |
 
-Decoding accounts for roughly a third of end-to-end time; the rest is kuromoji's morphological analysis and the boundary classifier. The four POS subcategory features raise the number of scored pairs from 561 to 703, which makes decoding alone about 10% slower than the model of 0.4.0, measured in the same session with the two alternating (31,762 ± 1,106 sent/s); end to end the difference is about 3% (9,629 ± 258 sent/s, 0.104 ms), inside the noise between invocations. The model of 0.3.0, without pairs, decoded at about 55,000 sent/s.
+Decoding accounts for roughly a third of end-to-end time; the rest is kuromoji's morphological analysis and the boundary classifier. The silver data changes the weights and not the features, so the model costs what the model of 0.5.0 costs: measured in the same session with the two alternating, 0.5.0 decoded at 18,785 ± 123 sent/s and ran end to end at 5,981 ± 106 sent/s (0.167 ms). That session ran on battery power and was about a third slower than the one in which 0.5.0 was first measured (28,502 ± 246 sent/s for decoding and 9,359 ± 118 sent/s end to end), so figures from different sessions are not comparable. In that earlier session, the four POS subcategory features, which raise the number of scored pairs from 561 to 703, made decoding alone about 10% slower than the model of 0.4.0, with the two alternating (31,762 ± 1,106 sent/s); end to end the difference was about 3% (9,629 ± 258 sent/s, 0.104 ms), inside the noise between invocations. The model of 0.3.0, without pairs, decoded at about 55,000 sent/s.
 
 Measurement conventions:
 
@@ -121,7 +123,7 @@ Where the table is attached is in [CONTRIBUTING.md](../CONTRIBUTING.md#benchmark
 
 `npx tsx train/error-breakdown.ts` prints where the errors are on GSD dev: attachment errors on gold boundaries, and the wrong boundaries of the [default chunker](#chunker). It reads GSD dev only, because dev is where choices are made. `--model path/to/model.json` breaks down another model.
 
-GSD dev: 506 sentences used of 507, after the [gold conversion](#gold-conversion). 3641 non-root bunsetsu, 423 attachment errors (UAS 88.38%). The totals are the GSD dev row of the [benchmark](#benchmark).
+GSD dev: 506 sentences used of 507, after the [gold conversion](#gold-conversion). 3641 non-root bunsetsu, 395 attachment errors (UAS 89.15%). The totals are the GSD dev row of the [benchmark](#benchmark).
 
 How a dependent is classified: by its last non-symbol token, taking the first class that matches in the row order of the table.
 
@@ -132,7 +134,7 @@ How a dependent is classified: by its last non-symbol token, taking the first cl
 
 What stands out:
 
-- **Attachment.** は alone is 13% of the errors (error rate 17.5%), and parallel structures have the highest error rate of any class (25.8%). を, に, と, の, and adnominal clauses are below 8%. The error rate is 4.9% when the gold head is the next bunsetsu and 19 to 34% beyond; at distance 6 or more, 92% of the errors attach too near. There were 584 errors in 0.3.0 and 479 in 0.4.0; since 0.3.0, は went from 27.3% and parallel from 39.4%. No gold head is to the left: the gold conversion leaves out the sentences the decoder cannot produce.
+- **Attachment.** は alone is 12% of the errors (error rate 15.6%), and parallel structures have the highest error rate of any class with more than 4 dependents (23.7%). を, に, と, の, and adnominal clauses are below 8%. The error rate is 4.1% when the gold head is the next bunsetsu and 19 to 29% beyond; at distance 6 or more, 85% of the errors attach too near. There were 584 errors in 0.3.0, 479 in 0.4.0, and 423 in 0.5.0; since 0.3.0, は went from 27.3% and parallel from 39.4%. No gold head is to the left: the gold conversion leaves out the sentences the decoder cannot produce.
 - **Extra boundaries.** 49 are left, with no dominant pattern. The largest group is a compound that starts with the 連用 form of a verb (取り調べ｜段階, 付きまとい｜行為), 9 in all.
 - **Missing boundaries.** 51 are left, most of them between two nouns that gold puts in different bunsetsu (全員｜起立して, 2度｜ワールドシリーズを).
 - **What the default chunker removed.** With the rules of 0.2.0 there were 559 extra and 350 missing boundaries: half of the extra ones were a サ変 noun followed by する, and the rest were mostly brackets, 非自立 nouns, and half-width punctuation that kuromoji tags as a noun. A bunsetsu that ends in a half-width comma is still classified by its comma, into "other".
@@ -141,105 +143,105 @@ What stands out:
 
 | Class | Count | Errors | Error rate | Share of errors |
 |---|---|---|---|---|
-| case particle が | 260 | 27 | 10.38% | 6.38% |
-| case particle を | 326 | 8 | 2.45% | 1.89% |
-| case particle に | 268 | 15 | 5.60% | 3.55% |
-| case particle で | 115 | 18 | 15.65% | 4.26% |
-| case particle と | 124 | 7 | 5.65% | 1.65% |
-| case particle から | 58 | 9 | 15.52% | 2.13% |
-| case particle より | 4 | 1 | 25.00% | 0.24% |
+| case particle が | 260 | 21 | 8.08% | 5.32% |
+| case particle を | 326 | 9 | 2.76% | 2.28% |
+| case particle に | 268 | 16 | 5.97% | 4.05% |
+| case particle で | 115 | 19 | 16.52% | 4.81% |
+| case particle と | 124 | 6 | 4.84% | 1.52% |
+| case particle から | 58 | 9 | 15.52% | 2.28% |
+| case particle より | 4 | 1 | 25.00% | 0.25% |
 | case particle へ | 6 | 0 | 0.00% | 0.00% |
-| case particle (other) | 112 | 17 | 15.18% | 4.02% |
-| topic particle は | 308 | 54 | 17.53% | 12.77% |
-| topic particle も | 108 | 20 | 18.52% | 4.73% |
+| case particle (other) | 112 | 14 | 12.50% | 3.54% |
+| topic particle は | 308 | 48 | 15.58% | 12.15% |
+| topic particle も | 108 | 17 | 15.74% | 4.30% |
 | topic particle (other) | 4 | 0 | 0.00% | 0.00% |
-| の (adnominal) | 574 | 17 | 2.96% | 4.02% |
-| adnominal clause | 316 | 24 | 7.59% | 5.67% |
-| renyō form | 222 | 47 | 21.17% | 11.11% |
-| parallel | 198 | 51 | 25.76% | 12.06% |
-| other | 638 | 108 | 16.93% | 25.53% |
-| **total** | 3641 | 423 | 11.62% | 100.00% |
+| の (adnominal) | 574 | 17 | 2.96% | 4.30% |
+| adnominal clause | 316 | 25 | 7.91% | 6.33% |
+| renyō form | 222 | 44 | 19.82% | 11.14% |
+| parallel | 198 | 47 | 23.74% | 11.90% |
+| other | 638 | 102 | 15.99% | 25.82% |
+| **total** | 3641 | 395 | 10.85% | 100.00% |
 
 ### Class "other" by the POS of its last non-symbol token
 
 | Last non-symbol token | Count | Errors | Error rate | Share of errors |
 |---|---|---|---|---|
-| 助詞-接続助詞 | 83 | 20 | 24.10% | 18.52% |
-| 名詞-サ変接続 | 83 | 21 | 25.30% | 19.44% |
-| 助動詞 | 78 | 6 | 7.69% | 5.56% |
+| 助詞-接続助詞 | 83 | 19 | 22.89% | 18.63% |
+| 名詞-サ変接続 | 83 | 21 | 25.30% | 20.59% |
+| 助動詞 | 78 | 6 | 7.69% | 5.88% |
 | 連体詞 | 63 | 0 | 0.00% | 0.00% |
-| 副詞-一般 | 59 | 13 | 22.03% | 12.04% |
-| 接続詞 | 48 | 3 | 6.25% | 2.78% |
-| 助詞-副詞化 | 42 | 6 | 14.29% | 5.56% |
-| 副詞-助詞類接続 | 39 | 10 | 25.64% | 9.26% |
-| 助詞-副助詞 | 35 | 11 | 31.43% | 10.19% |
-| 名詞-一般 | 25 | 2 | 8.00% | 1.85% |
-| 名詞-副詞可能 | 24 | 6 | 25.00% | 5.56% |
-| 名詞-非自立 | 19 | 2 | 10.53% | 1.85% |
-| 名詞-接尾 | 19 | 3 | 15.79% | 2.78% |
-| 動詞-自立 | 5 | 1 | 20.00% | 0.93% |
+| 副詞-一般 | 59 | 14 | 23.73% | 13.73% |
+| 接続詞 | 48 | 2 | 4.17% | 1.96% |
+| 助詞-副詞化 | 42 | 5 | 11.90% | 4.90% |
+| 副詞-助詞類接続 | 39 | 7 | 17.95% | 6.86% |
+| 助詞-副助詞 | 35 | 10 | 28.57% | 9.80% |
+| 名詞-一般 | 25 | 3 | 12.00% | 2.94% |
+| 名詞-副詞可能 | 24 | 6 | 25.00% | 5.88% |
+| 名詞-非自立 | 19 | 3 | 15.79% | 2.94% |
+| 名詞-接尾 | 19 | 1 | 5.26% | 0.98% |
+| 動詞-自立 | 5 | 1 | 20.00% | 0.98% |
 | 名詞-形容動詞語幹 | 3 | 0 | 0.00% | 0.00% |
-| 接頭詞-名詞接続 | 3 | 2 | 66.67% | 1.85% |
-| 助詞-並立助詞 | 2 | 1 | 50.00% | 0.93% |
+| 接頭詞-名詞接続 | 3 | 2 | 66.67% | 1.96% |
+| 助詞-並立助詞 | 2 | 1 | 50.00% | 0.98% |
 | 感動詞 | 2 | 0 | 0.00% | 0.00% |
 | 名詞-固有名詞 | 2 | 0 | 0.00% | 0.00% |
 | 形容詞-自立 | 2 | 0 | 0.00% | 0.00% |
 | 記号-一般 | 1 | 0 | 0.00% | 0.00% |
-| 名詞-数 | 1 | 1 | 100.00% | 0.93% |
-| **total** | 638 | 108 | 16.93% | 100.00% |
+| 名詞-数 | 1 | 1 | 100.00% | 0.98% |
+| **total** | 638 | 102 | 15.99% | 100.00% |
 
 ### Attachment errors by gold distance
 
 | Gold distance | Count | Errors | Error rate | Share of errors |
 |---|---|---|---|---|
-| 1 | 2334 | 114 | 4.88% | 26.95% |
-| 2 | 488 | 92 | 18.85% | 21.75% |
-| 3-5 | 568 | 132 | 23.24% | 31.21% |
-| 6+ | 251 | 85 | 33.86% | 20.09% |
-| **total** | 3641 | 423 | 11.62% | 100.00% |
+| 1 | 2334 | 96 | 4.11% | 24.30% |
+| 2 | 488 | 91 | 18.65% | 23.04% |
+| 3-5 | 568 | 135 | 23.77% | 34.18% |
+| 6+ | 251 | 73 | 29.08% | 18.48% |
+| **total** | 3641 | 395 | 10.85% | 100.00% |
 
 ### Attachment errors by kind of decision
 
 | Decision | Count | Errors | Error rate | Share of errors |
 |---|---|---|---|---|
-| classifier | 2452 | 296 | 12.07% | 69.98% |
-| forced | 1189 | 127 | 10.68% | 30.02% |
-| **total** | 3641 | 423 | 11.62% | 100.00% |
+| classifier | 2426 | 253 | 10.43% | 64.05% |
+| forced | 1215 | 142 | 11.69% | 35.95% |
+| **total** | 3641 | 395 | 10.85% | 100.00% |
 
 ### Direction of the errors
 
 | Class | Errors | Predicted nearer | Predicted farther | Not comparable |
 |---|---|---|---|---|
-| case particle が | 27 | 15 (55.56%) | 12 (44.44%) | 0 (0.00%) |
-| case particle を | 8 | 4 (50.00%) | 4 (50.00%) | 0 (0.00%) |
-| case particle に | 15 | 3 (20.00%) | 12 (80.00%) | 0 (0.00%) |
-| case particle で | 18 | 8 (44.44%) | 10 (55.56%) | 0 (0.00%) |
-| case particle と | 7 | 4 (57.14%) | 3 (42.86%) | 0 (0.00%) |
+| case particle が | 21 | 12 (57.14%) | 9 (42.86%) | 0 (0.00%) |
+| case particle を | 9 | 4 (44.44%) | 5 (55.56%) | 0 (0.00%) |
+| case particle に | 16 | 3 (18.75%) | 13 (81.25%) | 0 (0.00%) |
+| case particle で | 19 | 10 (52.63%) | 9 (47.37%) | 0 (0.00%) |
+| case particle と | 6 | 4 (66.67%) | 2 (33.33%) | 0 (0.00%) |
 | case particle から | 9 | 3 (33.33%) | 6 (66.67%) | 0 (0.00%) |
 | case particle より | 1 | 0 (0.00%) | 1 (100.00%) | 0 (0.00%) |
-| case particle (other) | 17 | 9 (52.94%) | 8 (47.06%) | 0 (0.00%) |
-| topic particle は | 54 | 22 (40.74%) | 32 (59.26%) | 0 (0.00%) |
-| topic particle も | 20 | 8 (40.00%) | 12 (60.00%) | 0 (0.00%) |
-| の (adnominal) | 17 | 17 (100.00%) | 0 (0.00%) | 0 (0.00%) |
-| adnominal clause | 24 | 18 (75.00%) | 6 (25.00%) | 0 (0.00%) |
-| renyō form | 47 | 23 (48.94%) | 24 (51.06%) | 0 (0.00%) |
-| parallel | 51 | 30 (58.82%) | 21 (41.18%) | 0 (0.00%) |
-| other | 108 | 53 (49.07%) | 55 (50.93%) | 0 (0.00%) |
-| **total** | 423 | 217 (51.30%) | 206 (48.70%) | 0 (0.00%) |
+| case particle (other) | 14 | 10 (71.43%) | 4 (28.57%) | 0 (0.00%) |
+| topic particle は | 48 | 17 (35.42%) | 31 (64.58%) | 0 (0.00%) |
+| topic particle も | 17 | 6 (35.29%) | 11 (64.71%) | 0 (0.00%) |
+| の (adnominal) | 17 | 16 (94.12%) | 1 (5.88%) | 0 (0.00%) |
+| adnominal clause | 25 | 18 (72.00%) | 7 (28.00%) | 0 (0.00%) |
+| renyō form | 44 | 18 (40.91%) | 26 (59.09%) | 0 (0.00%) |
+| parallel | 47 | 27 (57.45%) | 20 (42.55%) | 0 (0.00%) |
+| other | 102 | 48 (47.06%) | 54 (52.94%) | 0 (0.00%) |
+| **total** | 395 | 196 (49.62%) | 199 (50.38%) | 0 (0.00%) |
 
 | Gold distance | Errors | Predicted nearer | Predicted farther | Not comparable |
 |---|---|---|---|---|
-| 1 | 114 | 0 (0.00%) | 114 (100.00%) | 0 (0.00%) |
-| 2 | 92 | 59 (64.13%) | 33 (35.87%) | 0 (0.00%) |
-| 3-5 | 132 | 80 (60.61%) | 52 (39.39%) | 0 (0.00%) |
-| 6+ | 85 | 78 (91.76%) | 7 (8.24%) | 0 (0.00%) |
-| **total** | 423 | 217 (51.30%) | 206 (48.70%) | 0 (0.00%) |
+| 1 | 96 | 0 (0.00%) | 96 (100.00%) | 0 (0.00%) |
+| 2 | 91 | 57 (62.64%) | 34 (37.36%) | 0 (0.00%) |
+| 3-5 | 135 | 77 (57.04%) | 58 (42.96%) | 0 (0.00%) |
+| 6+ | 73 | 62 (84.93%) | 11 (15.07%) | 0 (0.00%) |
+| **total** | 395 | 196 (49.62%) | 199 (50.38%) | 0 (0.00%) |
 
 | Decision | Errors | Predicted nearer | Predicted farther | Not comparable |
 |---|---|---|---|---|
-| classifier | 296 | 217 (73.31%) | 79 (26.69%) | 0 (0.00%) |
-| forced | 127 | 0 (0.00%) | 127 (100.00%) | 0 (0.00%) |
-| **total** | 423 | 217 (51.30%) | 206 (48.70%) | 0 (0.00%) |
+| classifier | 253 | 196 (77.47%) | 57 (22.53%) | 0 (0.00%) |
+| forced | 142 | 0 (0.00%) | 142 (100.00%) | 0 (0.00%) |
+| **total** | 395 | 196 (49.62%) | 199 (50.38%) | 0 (0.00%) |
 
 ### Extra boundaries (49; the chunker splits where gold does not)
 
@@ -305,13 +307,13 @@ Calibration quality (dev set, predicted probability vs. observed accuracy per bi
 
 | Predicted | Count | Mean predicted | Observed accuracy |
 |---|---|---|---|
-| 50–60% | 24 | 59.7% | 66.7% |
-| 60–70% | 345 | 65.2% | 66.7% |
-| 70–80% | 420 | 75.4% | 76.2% |
-| 80–90% | 723 | 85.5% | 83.5% |
-| 90–100% | 2,129 | 96.0% | 96.2% |
+| 50–60% | 14 | 59.6% | 71.4% |
+| 60–70% | 324 | 65.3% | 69.4% |
+| 70–80% | 383 | 75.4% | 73.9% |
+| 80–90% | 649 | 85.5% | 82.4% |
+| 90–100% | 2,271 | 96.1% | 96.6% |
 
-Brier score: 0.0912 (all arcs). Forced merges (`forced=true`, ~33% of all attachments) have a similar error rate to classifier decisions (10.7% vs. 12.1%), so the same calibration is applied to both.
+Brier score: 0.0860 (all arcs). Forced merges (`forced=true`, ~33% of all attachments) have a similar error rate to classifier decisions (11.7% vs. 10.4%), so the same calibration is applied to both.
 
 The diagram is regenerated with `npx tsx train/generate-reliability-svg.ts`.
 
@@ -375,3 +377,85 @@ Reproduce with `npx tsx train/ablation-features.ts <configuration>...`. All rows
 - **POS subcategory features.** `pos_detail_1` of the head and tail tokens of both bunsetsu, as four first-order features, so they also enter the pairs. They separate case, topic, conjunctive, and parallel particles. This came out of #8: the low-rank term looked 1.4 points better until its control was given the same values.
 - **Low-rank pair term (#8): dropped.** A dot product of rank-8, 16, or 32 vectors for the values of the dependent and of the candidate head, trained jointly with the linear weights, adds 0.2 to 0.45 on dev over the same features without it (88.02 to 88.26 against 87.81 to 87.88), for 179 to 537 KB more and about half the decoding speed. Replacing the explicit pairs by the term gives the same accuracy as the pairs and no smaller model. The code is on branch `issue-8-low-rank-pair-term`.
 - **Table size.** With the adopted features, 2^17 is 0.15 lower on dev and 2^19 is 0.16 higher at twice the size; both differences are inside or at the edge of the range between seeds. 2^18 stays.
+
+## Silver data from a stronger parser (#3)
+
+Silver data is text labeled by a parser instead of by people. This section records what was measured before 48,201 silver sentences were added to the training data of the shipped model.
+
+Every training row below is the hashed 2^18 model with the features and the learner of the shipped model (PA-I, C = 5e-4), run for up to 20 epochs unless the row says otherwise, with the epoch picked on GSD dev. Scores are UAS on gold boundaries unless marked end to end. Reproduce with `npx tsx train/train-silver.ts <out.model> <silver sentences> <silver.conllu>... [epochs=<n>] [seed=<n>] [gold=<n>] [hash=<bits>]`.
+
+The silver text is Japanese Wikipedia (the 20231101 dump as distributed in the Hugging Face dataset `wikimedia/wikipedia`), labeled by GiNZA 5 with the model `ja_ginza_electra`. Sentences whose text appears in GSD or PUD were removed before labeling. The labels go through the same [gold conversion](#gold-conversion) as the treebanks, which leaves 48,201 of 50,000 labeled sentences and 192,801 of 200,000. In the tables, "50,000 sentences" and "200,000 sentences" are the numbers labeled, and "10,000 sentences" is the first 10,000 that survive the conversion.
+
+### Teachers
+
+Two candidate teachers were measured on GSD dev before any training.
+
+**GiNZA from raw text**, scored end to end like sasara, on the 497 of 506 dev sentences whose output survives the gold conversion:
+
+| Parser | Boundary F1 | End-to-end P | End-to-end R | End-to-end F1 |
+|---|---|---|---|---|
+| GiNZA `ja_ginza_electra` | 97.71 (P 99.16 / R 96.31) | 88.84 | 86.16 | 87.48 |
+| sasara 0.5.0 | 98.63 | | | 83.65 |
+
+GiNZA's recall is lowered by the 9 sentences that drop out.
+
+**With gold bunsetsu given**, on the first 100 dev sentences (742 dependencies). Claude Haiku was given a one-page description of the conventions and 20 worked examples from GSD train, and no tools.
+
+| Parser | All | Distance 1 | 2 | 3–5 | 6+ |
+|---|---|---|---|---|---|
+| sasara 0.5.0 | 88.8 | 95.8 | 81.0 | 77.7 | 64.6 |
+| Claude Haiku | 91.5 | 97.5 | 80.0 | 81.0 | 83.3 |
+
+On the 87 of those sentences where GiNZA's bunsetsu equal gold (629 dependencies), GiNZA scores 94.4, Haiku 91.7, and sasara 88.4.
+
+- 100 sentences is a small sample: about ±2 points.
+- GSD is public, so both teachers may have seen it.
+- The cost per sentence of the language model was not measured.
+
+**Agreement as a filter**, on those 629 dependencies:
+
+| Pair | Agree on | Right when they agree | Agree on, distance 6+ |
+|---|---|---|---|
+| sasara 0.5.0 and GiNZA | 91.3% | 95.8% | 76.9% |
+| Haiku and GiNZA | 92.8% | 96.6% | 87.2% |
+
+Keeping only the dependencies on which the student agrees with the teacher removes the hard cases; agreement between two teachers keeps most of them. No filter was used for the adopted model.
+
+### Training with silver data
+
+Mean over seeds 1, 2, and 3, with [min–max] for GSD dev:
+
+| Training data | GSD dev UAS | GSD test UAS | PUD UAS | End-to-end F1, GSD dev | End-to-end F1, GSD test | End-to-end F1, PUD | Model bytes |
+|---|---|---|---|---|---|---|---|
+| GSD train only | 88.21 [88.16–88.24] | 86.67 | 87.14 | 83.33 | 81.49 | 84.00 | 262,282 |
+| **+ 50,000 Wikipedia sentences labeled by GiNZA (adopted)** | 89.13 [89.12–89.15] | 87.58 | 88.19 | 84.33 | 82.22 | 85.04 | 262,283 |
+
+The first row runs up to 20 epochs like the second. 0.5.0 shipped the same configuration with up to 60 epochs and scored 88.38 on dev. The shipped model is seed 1 of the adopted row.
+
+Seed 1 only. These are single runs, and a difference under about 0.3 points on test is inside the noise between seeds:
+
+| Configuration | GSD dev UAS | GSD test UAS | PUD UAS | End-to-end F1, GSD test | Model bytes |
+|---|---|---|---|---|---|
+| 10,000 sentences | 88.82 | 87.19 | 87.65 | 81.84 | 262,283 |
+| 50,000 sentences | 89.15 | 87.60 | 88.28 | 82.19 | 262,283 |
+| 200,000 sentences (12 epochs) | 89.23 | 87.09 | 88.33 | 82.07 | 262,284 |
+| 200,000 sentences, 2^20 table (10 epochs) | 88.85 | 87.22 | 88.34 | 82.14 | 1,048,713 |
+| 50,000 sentences, 2^19 table | 89.04 | 87.67 | 88.17 | 82.35 | 524,426 |
+| 50,000 sentences, 2^20 table | 89.07 | 87.82 | 88.22 | 82.50 | 1,048,715 |
+| 50,000 sentences, GSD train repeated 3 times | 89.29 | 87.09 | 88.33 | 81.84 | 262,282 |
+| 50,000 sentences, GSD train repeated 5 times | 89.26 | 87.07 | 88.18 | 81.72 | 262,283 |
+
+- **Adopted**: GSD train plus the 50,000 labeled sentences. Silver data adds about 0.9 points of UAS on all three sets, and the model is no slower. `model.json` is 1 byte larger; gzipped it grows from 233,982 to 268,467 bytes, because more of the table is in use.
+- **Amount of data.** The gain is already there at 10,000 sentences (about half of it on GSD test), and from 50,000 to 200,000 nothing is gained.
+- **Table size.** A table of 2^19 or 2^20 does not change the result.
+- **Repeating GSD train** 3 or 5 times, so that gold weighs more against silver, is no better on test.
+- **Where the limit is.** The teacher scores 94% under the same conditions, so what limits the result is the linear model and its features, not the data or the table.
+
+Not done from the plan of the issue:
+
+- 1,100,000 sentences were labeled and are kept locally, but nothing above 200,000 was trained on, because 200,000 already showed no gain.
+- Statutes and academic text were not collected.
+- The filter by agreement between parsers and the language model as a teacher were measured only as above, and neither was used for training.
+- The hand-labeled test set of academic text was not written.
+
+A neural scorer trained on the same silver data is the follow-up (#5).

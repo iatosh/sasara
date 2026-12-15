@@ -26,6 +26,12 @@
 
 **学習した境界分類器。** `loadParser()` と `parse()` は、`model.json` の `chunker` キーに入っている平均化パーセプトロンで文節に分けます。2番目以降の各トークンについて、そのトークンが文節を始めるかを判定します。素性は、2つ前から1つ後までのトークンの品詞・`pos_detail_1`・活用形・表層形、（直前の品詞, そのトークンの品詞）と（直前の `pos_detail_1`, そのトークンの品詞）の組、そして上のルールがその位置で文節を始めるかどうかです。訓練データでの出現が3回未満の表層形は、表層形の素性にしません。これらの素性を計算するのは `src/chunker-model.ts` の `boundaryFeatures` だけです。`chunker` キーの無いモデルと `loadParser({ chunker: 'rules' })` ではルールを使います。この既定を選んだ比較は [evaluation.ja.md](./evaluation.ja.md#チャンカー) にあります。
 
+## 学習データ
+
+係り先を決めるモデルは、UD_Japanese-GSD の train（7,050文中7,024文）と、日本語 Wikipedia の 48,201文で学習します。Wikipedia の文は 20231101 のダンプ（Hugging Face のデータセット `wikimedia/wikipedia` で配布されているもので、本文は CC BY-SA 4.0）から取り、GiNZA 5 のモデル `ja_ginza_electra`（MIT ライセンス、Megagon Labs）で自動的にラベルを付けました。本文が GSD か PUD に現れる文は、ラベルを付ける前に除きました。Wikipedia の本文とラベルは再配布しません。配布するのは学習した重みだけです。
+
+どちらの文にも同じ[正解データの変換](./evaluation.ja.md#正解データの変換)をかけ、1 つの学習データにまとめます。PA-I は最大 20 epoch で、GSD dev の UAS が最も高い epoch を採ります。境界分類器の学習に使うのは GSD train だけです。シルバーデータを採用するまでの計測は [evaluation.ja.md](./evaluation.ja.md#より強いパーサでラベルを付けたシルバーデータ3) にあります。
+
 ## 制約
 
 - 入力は1文を想定しています（文分割は呼び出し側の責任）

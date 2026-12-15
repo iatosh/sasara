@@ -1,17 +1,26 @@
-# sasara（簓）
+# sasara (簓)
 
 **English** | [日本語](./README.ja.md)
 
-A Japanese **bunsetsu-level dependency parser** for npm. Inference runs on a lightweight linear model (~460KB) with no neural network, so the package stays dependency-light and works in both Node.js and the browser.
+An npm package that splits a Japanese sentence into bunsetsu (phrase units) and returns the dependencies between them. It runs in Node.js and in the browser.
+
+```bash
+npx sasara "太郎は花子に本を渡した。"
+# [3] 渡した。
+# ├── [0] 太郎は
+# ├── [1] 花子に
+# └── [2] 本を
+```
 
 ## Features
 
-- **Small and fast** — the trained model is ~460KB, and a sentence takes ~0.1 ms end-to-end (the parser itself is 0.035 ms; morphological analysis dominates)
-- **Calibrated confidence scores** — each attachment decision can return a probability of being correct
-- **Browser-ready** — dictionary and model paths are injectable, so it bundles cleanly
-- **Written in TypeScript** — type definitions included
+- **Small**: the trained model is about 460 KB (about 270 KB gzipped). No neural network
+- **Fast**: 0.2 ms or less per sentence, morphological analysis included
+- **Confidence**: can return, for each dependency, the probability that it is right
+- **Runs anywhere**: Node.js, browsers, ESM, CommonJS. Type definitions included
+- **One dependency**: [kuromojin](https://github.com/azu/kuromojin) (IPAdic) for morphological analysis
 
-## Installation
+## Install
 
 ```bash
 npm install sasara
@@ -23,138 +32,160 @@ npm install sasara
 import { parse } from 'sasara'
 
 const bunsetsu = await parse('太郎は花子に本を渡した。')
-for (const b of bunsetsu) {
-  console.log(b.surface, '->', b.head)
-}
-// 太郎は -> 3
-// 花子に -> 3
-// 本を -> 3
-// 渡した。 -> null
+for (const b of bunsetsu) console.log(b.index, b.surface, '->', b.head)
+// 0 太郎は -> 3
+// 1 花子に -> 3
+// 2 本を -> 3
+// 3 渡した。 -> null
 ```
 
-`parse()` automatically loads the bundled trained model on first call.
+`head` is the index of the bunsetsu this one depends on. It is `null` for the last bunsetsu of the sentence.
 
-### Confidence scores
+> [!NOTE]
+> The input is one sentence. Split a text of several sentences before calling.
+
+### With confidence
 
 ```js
 import { loadParser } from 'sasara'
 
 const parser = await loadParser({ confidence: true })
 const bunsetsu = await parser.parse('太郎は花子に本を渡した。')
-
-for (const b of bunsetsu) {
-  console.log(b.surface, '->', b.head, b.confidence)
-  // { score: 12.3, probability: 0.91, forced: false }
-}
+console.log(bunsetsu[1].confidence)
+// { score: 1716.8, probability: 0.97, forced: true }
 ```
 
-### Parsing from a token stream (synchronous)
-
-If you already have morphological analysis results, pass `kuromojin` tokens directly.
+### From tokens (synchronous)
 
 ```js
 import { tokenize } from 'kuromojin'
 import { loadParser } from 'sasara'
 
 const parser = await loadParser()
-const tokens = await tokenize('太郎は花子に本を渡した。')
-const bunsetsu = parser.parseSync(tokens)
+const bunsetsu = parser.parseSync(await tokenize('太郎は花子に本を渡した。'))
 ```
 
-### Bunsetsu chunking only
-
-If you don't need dependencies, the rule-based chunker is available on its own. (`parse()` and `loadParser()` chunk with a learned boundary classifier, which is a little more accurate; see [docs/algorithm.md](./docs/algorithm.md#chunking).)
+### Chunking only
 
 ```js
 import { tokenize } from 'kuromojin'
 import { chunk } from 'sasara'
 
 const bunsetsu = chunk(await tokenize('太郎は花子に本を渡した。'))
-// head is left unset (null)
+// every head is null
 ```
 
-> [!NOTE]
-> Input is expected to be a **single sentence**. Splitting a document into sentences is the caller's responsibility.
+`chunk()` uses rules alone. `parse()` and `loadParser()` use a learned classifier, which places boundaries slightly more accurately.
 
-## Output format
+### In the browser
 
-Each bunsetsu (phrase unit) is a `Bunsetsu` object.
+A browser cannot find the model and the dictionary by itself, so pass both.
+
+```js
+import { loadParser } from 'sasara'
+
+const model = await fetch('/assets/model.json').then((r) => r.json())
+const parser = await loadParser({ model, dicPath: '/assets/dict/' })
+```
+
+- The model is `sasara/model/model.json` in the package. Copy it as an asset at build time
+- `dicPath` is where the kuromoji dictionary files (`.dat.gz`) are served
+
+## API
+
+| Function | Description |
+|---|---|
+| `parse(text, dicPath?)` | Parses one sentence and returns `Promise<Bunsetsu[]>`. Loads the bundled model on first call |
+| `loadParser(options?)` | Creates a parser with options. Returns `Promise<Parser>` |
+| `parser.parse(text)` | Parses one sentence (asynchronous) |
+| `parser.parseSync(tokens)` | Parses kuromojin tokens (synchronous) |
+| `chunk(tokens)` | Splits into bunsetsu by rules. Assigns no heads |
+
+Options of `loadParser()`:
+
+| Option | Default | Description |
+|---|---|---|
+| `confidence` | `false` | Attach `confidence` to each bunsetsu |
+| `chunker` | `'model'` | How to split into bunsetsu: `'model'` is the learned classifier, `'rules'` is rules alone |
+| `model` | bundled model | A loaded model JSON. Required in the browser |
+| `modelPath` | bundled model | Path to a model JSON (Node.js) |
+| `dicPath` | kuromojin's default | Where the kuromoji dictionary is. Required in the browser |
+
+### Output
 
 ```ts
 interface Bunsetsu {
-  index: number            // position of this bunsetsu in the sentence
-  tokens: KuromojiToken[]  // morphemes that make up the bunsetsu
-  surface: string          // surface string
-  head: number | null      // index of the head bunsetsu; null for the root (sentence-final)
+  index: number            // index of the bunsetsu
+  surface: string          // text of the bunsetsu
+  tokens: KuromojiToken[]  // the morphemes it consists of
+  head: number | null      // index of the bunsetsu it depends on; null for the last one
 }
-```
 
-With `confidence: true`, each bunsetsu carries a `confidence` field (the root gets `null`).
-
-```ts
+// With confidence: true, each bunsetsu also has confidence (null for the last one)
 interface Confidence {
-  score: number        // raw attach-decision score (positive = attach, negative = shift)
-  probability: number  // P(this attachment is correct), Platt-calibrated from |score|
-  forced: boolean      // true if merged by the end-of-sentence fallback, not a classifier decision
+  probability: number  // probability that this dependency is right (calibrated)
+  score: number        // raw score of the decision
+  forced: boolean      // true if the head was forced at the end of the sentence (no classifier decision)
 }
 ```
 
 ## CLI
 
 ```bash
-npx sasara "太郎は花子に本を渡した。"
-# [3] 渡した。
-# ├── [0] 太郎は
-# ├── [1] 花子に
-# └── [2] 本を
+npx sasara "太郎は花子に本を渡した。"         # tree
+npx sasara -f list "太郎は花子に本を渡した。"  # one bunsetsu per line
+npx sasara -f json -c "太郎は花子に本を渡した。" | jq '.[].surface'
+cat sentences.txt | npx sasara -f json         # from standard input, one sentence per line
 ```
 
-`-f, --format <tree|list|json>` switches output format (default `tree`, root-down dependency tree in `tree`-command style); `-c, --confidence` annotates each bunsetsu with its attach probability, e.g. `(0.91)` or `(0.91*)` for a forced merge. Omit the text argument to read sentences from stdin, one per line:
+| Option | Description |
+|---|---|
+| `-f, --format <tree\|list\|json>` | Output format. Default `tree` |
+| `-c, --confidence` | Add the probability of each dependency, e.g. `(0.97)`. `*` marks a forced attachment at the end of the sentence |
+| `--chunk` | Split into bunsetsu only |
+| `--model <path>` | Use another model |
+| `--dic <path>` | Where the kuromoji dictionary is |
+
+## Accuracy and speed
+
+| Dataset | Head accuracy (UAS) | Bunsetsu boundary F1 | Dependency F1 from raw text |
+|---|---|---|---|
+| UD_Japanese-GSD test | 87.60% | 98.45% | 82.19% |
+| UD_Japanese-PUD (another domain) | 88.28% | 98.89% | 85.12% |
+
+- Head accuracy is measured with gold bunsetsu given. The last column chunks and parses raw text
+- Speed is 0.2 ms or less per sentence on an Apple M5 Pro with Node.js 26. About two thirds of that is morphological analysis and chunking
+- How these are measured, the error breakdown, calibration of the confidence, and the record of experiments are in [docs/evaluation.md](./docs/evaluation.md)
+- How it works is in [docs/algorithm.md](./docs/algorithm.md)
+
+## Good to know
+
+- Bunsetsu follow the definition of UD_Japanese-GSD, which differs in places from the Kyoto Corpus family (CaboCha, KNP)
+- A head is always a bunsetsu to the right. Crossing dependencies are never produced
+- Morphological analysis is fixed to kuromoji with IPAdic. Tokens from another dictionary are not supported
+- The training data is mostly news, web, and Wikipedia text. Accuracy is lower on spoken language and specialist documents
+
+## Development
 
 ```bash
-echo "太郎は花子に本を渡した。" | npx sasara -f json -c | jq '.[].surface'
+npm install
+npm run typecheck && npm run build && npm test
+npx tsx train/download-gsd.ts && npx tsx train/download-pud.ts   # fetch the evaluation data into train/data/
+npm run bench -- --compare bench/baseline.json                    # accuracy, size, and speed against the baseline
 ```
 
-See `sasara --help` for the full option list (`--model`, `--dic`, `--chunk`).
-
-## Accuracy
-
-| Dataset | UAS (head accuracy, root excluded) | Bunsetsu boundary F1 |
-|---|---|---|
-| GSD test | **86.74%** | 98.45% |
-| PUD (out-of-domain) | **87.27%** | 98.89% |
-
-UAS is measured on gold bunsetsu boundaries. End to end (automatic chunking followed by parsing, scored by exact character span), dependency F1 is 81.46% on GSD test and 84.09% on PUD; see [docs/evaluation.md](./docs/evaluation.md#end-to-end-accuracy). The gold data has coordination in right-headed form and bunsetsu merged onto kuromoji tokens ([Gold conversion](./docs/evaluation.md#gold-conversion)), so these numbers are not comparable with the ones published for 0.2.0 and earlier.
-
-## Speed
-
-| Stage | Throughput | Per sentence |
-|---|---|---|
-| `parse()` end-to-end (incl. morphological analysis) | **9,359 ± 118 sent/s** | 0.107 ms |
-| Attachment decoding only | 28,502 ± 246 sent/s | 0.035 ms |
-
-Morphological analysis and chunking account for roughly two thirds of end-to-end time. Measured on the GSD test set (542 sentences / 12,572 tokens) as the mean of 5 invocations of 10 full passes each on an Apple M5 Pro with Node.js 26; reproduce with `npx tsx train/evaluate.ts`.
-
-Full evaluation conventions, confidence calibration details, and the algorithm description live in [docs/evaluation.md](./docs/evaluation.md) and [docs/algorithm.md](./docs/algorithm.md).
-
-## Browser usage
-
-Browsers have no filesystem, so fetch the model JSON yourself and pass it via the `model` option. The kuromoji dictionary location must also be specified with `dicPath`.
-
-```js
-import { loadParser } from 'sasara'
-
-const model = await fetch('/assets/model.json').then((r) => r.json())
-const parser = await loadParser({
-  model,
-  dicPath: '/assets/dict/', // where the kuromoji dictionary files (.dat.gz) are served
-})
-```
-
-The model JSON ships in the package at `sasara/model/model.json`; copy it as an asset at build time.
+- Conventions for issues, branches, pull requests, and commits: [CONTRIBUTING.md](./CONTRIBUTING.md)
+- Rebuild the model with `npx tsx train/build-production-model.ts`. How the extra training data is made: [train/silver/README.md](./train/silver/README.md)
 
 ## License
 
 - Code: [MIT](./LICENSE)
-- `model/model.json` is a derivative of [UD_Japanese-GSD](https://github.com/UniversalDependencies/UD_Japanese-GSD) (curated by Megagon Labs) and is therefore licensed **CC BY-SA 4.0**. Commercial use is allowed; redistribution and modification require attribution to the source corpus and the same license
-- [UD_Japanese-PUD](https://github.com/UniversalDependencies/UD_Japanese-PUD) (CC BY-SA 3.0) is used for evaluation only and is not included in the distribution
+- Model (`model/model.json`): **CC BY-SA 4.0**. Commercial use is allowed. Redistribution and modification require attribution to the two sources below and the same license
+  - [UD_Japanese-GSD](https://github.com/UniversalDependencies/UD_Japanese-GSD) (CC BY-SA 4.0)
+  - Japanese Wikipedia text (CC BY-SA 4.0; the dump of 2023-11-01, [`wikimedia/wikipedia`](https://huggingface.co/datasets/wikimedia/wikipedia))
+
+About the training data:
+
+- The Wikipedia sentences were labeled automatically with [GiNZA](https://github.com/megagonlabs/ginza) 5 and its model `ja_ginza_electra` (MIT, Megagon Labs)
+- The package contains only the trained weights. The Wikipedia text and the labels are not included
+- [UD_Japanese-PUD](https://github.com/UniversalDependencies/UD_Japanese-PUD) (CC BY-SA 3.0) is used for evaluation and is not included
