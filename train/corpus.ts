@@ -36,7 +36,11 @@ export interface GoldCorpus {
  * dependencies, a root that is not the last bunsetsu) left out.
  */
 export async function loadGoldCorpus(conlluPath: string): Promise<GoldCorpus> {
-  const source = await readFile(conlluPath, 'utf-8')
+  return convertGold(await readFile(conlluPath, 'utf-8'))
+}
+
+/** The conversion behind loadGoldCorpus, for CoNLL-U text that is already in memory. */
+export async function convertGold(source: string): Promise<GoldCorpus> {
   const total = source.match(/^# text =/gm)?.length ?? 0
   const golds = parseConlluGold(source)
   const aligned = await alignAll(golds)

@@ -5,7 +5,7 @@
       "file": "ja_gsd-ud-dev.conllu",
       "sentences": 506,
       "totalSentences": 507,
-      "uas": 0.8838231255149684,
+      "uas": 0.8915133205163417,
       "boundary": {
         "precision": 0.9865347622973344,
         "recall": 0.9859928591046416,
@@ -13,9 +13,9 @@
       },
       "endToEnd": {
         "sentences": 506,
-        "precision": 0.8367683429513603,
-        "recall": 0.8363087063993409,
-        "f1": 0.8365384615384616
+        "precision": 0.8436383621874142,
+        "recall": 0.8431749519362812,
+        "f1": 0.8434065934065934
       }
     },
     {
@@ -23,7 +23,7 @@
       "file": "ja_gsd-ud-test.conllu",
       "sentences": 542,
       "totalSentences": 543,
-      "uas": 0.8674061003277036,
+      "uas": 0.8759768086715402,
       "boundary": {
         "precision": 0.9829145728643216,
         "recall": 0.9861356188555583,
@@ -31,9 +31,9 @@
       },
       "endToEnd": {
         "sentences": 542,
-        "precision": 0.8133165829145729,
-        "recall": 0.8159818502646836,
-        "f1": 0.8146470366175916
+        "precision": 0.8206030150753769,
+        "recall": 0.823292160322662,
+        "f1": 0.8219453881968039
       }
     },
     {
@@ -41,7 +41,7 @@
       "file": "ja_pud-ud-test.conllu",
       "sentences": 993,
       "totalSentences": 1000,
-      "uas": 0.872737556561086,
+      "uas": 0.8828054298642534,
       "boundary": {
         "precision": 0.9871505861136158,
         "recall": 0.9907239819004525,
@@ -49,21 +49,21 @@
       },
       "endToEnd": {
         "sentences": 993,
-        "precision": 0.8393823264201984,
-        "recall": 0.842420814479638,
-        "f1": 0.8408988256549232
+        "precision": 0.8496393146979261,
+        "recall": 0.8527149321266968,
+        "f1": 0.8511743450767841
       }
     }
   ],
   "model": {
-    "bytes": 461781,
-    "gzipBytes": 233982
+    "bytes": 461782,
+    "gzipBytes": 268467
   },
   "speed": {
     "dataset": "GSD test",
     "runs": 10,
-    "parseOnly": 28078.472330727876,
-    "endToEnd": 8881.696606128244
+    "parseOnly": 18512.815553428005,
+    "endToEnd": 6387.073719690584
   },
   "environment": {
     "node": "v26.0.0",

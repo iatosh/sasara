@@ -2,12 +2,14 @@ import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { FeatureOptions } from '../src/features.js'
+import type { Bunsetsu } from '../src/types.js'
 import { loadModelFile, type ModelInput } from '../src/model.js'
 import { fitPlatt } from './calibration.js'
 import { collectArcSamples } from './collect-arc-samples.js'
 import { formatGoldCorpusStats, loadGoldCorpus } from './corpus.js'
 import { evaluate } from './evaluate.js'
-import { train, type UpdateRule } from './train.js'
+import { silverChunks } from './silver.js'
+import { loadAlignedGold, train, type UpdateRule } from './train.js'
 import {
   buildBoundarySurfaceFilter,
   CHUNKER_EPOCHS,
@@ -25,8 +27,14 @@ const SEED = 1
  */
 const FEATURES: FeatureOptions = { nextCandidate: true, allPairs: true, posDetail: true }
 const HASH_BITS = 18
-const EPOCHS = 60
+const EPOCHS = 20
 const UPDATE = { kind: 'pa1', c: 5e-4 } satisfies UpdateRule
+/**
+ * Adopted in issue #3: 50,000 Japanese Wikipedia sentences labeled by GiNZA
+ * (ja_ginza_electra) are added to GSD train. train/silver/README.md says how the file is made.
+ * More sentences did not help this model, and fewer epochs are enough with them.
+ */
+const SILVER_FILE = path.join('silver', 'w-00.conllu')
 
 async function main(): Promise<void> {
   const root = path.dirname(fileURLToPath(import.meta.url))
@@ -36,8 +44,22 @@ async function main(): Promise<void> {
   const pudPath = path.join(dataDir, 'ja_pud-ud-test.conllu')
   const devPath = path.join(dataDir, 'ja_gsd-ud-dev.conllu')
 
+  const trainPath = path.join(dataDir, 'ja_gsd-ud-train.conllu')
+  const goldTrain = await loadAlignedGold(trainPath)
+  const silver: Bunsetsu[][] = []
+  let silverRead = 0
+  for await (const chunk of silverChunks([path.join(dataDir, SILVER_FILE)])) {
+    silverRead += chunk.read
+    for (const sentence of chunk.sentences) silver.push(sentence)
+  }
+  console.log(
+    `training data: ${goldTrain.length} GSD train sentences and ${silver.length} silver sentences ` +
+      `(${silverRead} in ${SILVER_FILE})`,
+  )
+
   console.log(`training: PA-I C=${UPDATE.c}, up to ${EPOCHS} epochs, seed=${SEED}`)
   const trainReport = await train(dataDir, modelOutPath, {
+    trainGoldOverride: [...goldTrain, ...silver],
     epochs: EPOCHS,
     seed: SEED,
     features: FEATURES,
@@ -45,13 +67,10 @@ async function main(): Promise<void> {
     hashBits: HASH_BITS,
   })
 
-  // train() already converted GSD train and dev; only test and PUD are loaded here.
   console.log('gold conversion (coordination rewritten, misaligned bunsetsu merged):')
-  if (trainReport.trainGoldStats) {
-    console.log(`  ${formatGoldCorpusStats('GSD train', trainReport.trainGoldStats)}`)
-  }
   console.log(`  ${formatGoldCorpusStats('GSD dev', trainReport.devGoldStats)}`)
   for (const [name, file] of [
+    ['GSD train', trainPath],
     ['GSD test', testPath],
     ['PUD', pudPath],
   ] as const) {

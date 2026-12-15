@@ -26,6 +26,12 @@ Bunsetsu boundaries follow GSD's `BunsetuBILabel`. Where IPAdic and GSD's UniDic
 
 **Learned boundary classifier.** `loadParser()` and `parse()` chunk with an averaged perceptron stored in `model.json` under the `chunker` key. For each token after the first it decides whether the token starts a bunsetsu. Its features are the POS, `pos_detail_1`, conjugated form, and surface form of the tokens from two before to one after; the pairs (POS of the previous token, POS of the token) and (`pos_detail_1` of the previous token, POS of the token); and whether the rules above start a bunsetsu at that token. Surface forms seen fewer than 3 times in training produce no surface feature. `boundaryFeatures` in `src/chunker-model.ts` is the only place these features are computed. A model without the `chunker` key, or `loadParser({ chunker: 'rules' })`, falls back to the rules. The comparison that led to this default is in [evaluation.md](./evaluation.md#chunker).
 
+## Training data
+
+The attachment model is trained on UD_Japanese-GSD train (7,024 of 7,050 sentences) plus 48,201 sentences of Japanese Wikipedia (the 20231101 dump as distributed in the Hugging Face dataset `wikimedia/wikipedia`, text under CC BY-SA 4.0), labeled automatically by GiNZA 5 with the model `ja_ginza_electra` (MIT license, Megagon Labs). Sentences whose text appears in GSD or PUD were removed before labeling. The Wikipedia text and the labels are not redistributed; only the trained weights are.
+
+Both kinds of sentence go through the same [gold conversion](./evaluation.md#gold-conversion) and form one training set. PA-I runs for up to 20 epochs, and the epoch with the best UAS on GSD dev is kept. The boundary classifier is trained on GSD train alone. The measurements that led to the silver data are in [evaluation.md](./evaluation.md#silver-data-from-a-stronger-parser-3).
+
 ## Limitations
 
 - Input is assumed to be a single sentence (sentence splitting is up to the caller)
